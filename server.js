@@ -181,6 +181,18 @@ function parseDatabaseJson(value, fallback) {
   try { return JSON.parse(value); } catch { return fallback; }
 }
 
+// MySQL DATETIME/TIMESTAMP columns reject ISO 8601 strings such as
+// "2026-12-02T18:25:46.651Z" (ER_TRUNCATED_WRONG_VALUE on MySQL 8). Convert the
+// instant to "YYYY-MM-DD HH:mm:ss.SSS" in UTC so the stored value represents the
+// exact same moment on every server, regardless of the process timezone.
+// Account JSON (account_data) keeps its original ISO strings untouched.
+function toMySqlDateTime(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toISOString().slice(0, 23).replace("T", " ");
+}
+
 async function initializeDatabase() {
   // On serverless platforms run the DDL once with `npm run migrate` and set
   // NEXORA_SKIP_MIGRATIONS=true, so cold starts only read the schema.
@@ -283,7 +295,7 @@ async function persistStore(store, previous = null) {
         `INSERT INTO accounts (account_id, display_name, email, salt, password_hash, account_data, is_admin, last_login_at, last_seen_at, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE display_name = VALUES(display_name), email = VALUES(email), salt = VALUES(salt), password_hash = VALUES(password_hash), account_data = VALUES(account_data), is_admin = VALUES(is_admin), last_login_at = VALUES(last_login_at), last_seen_at = VALUES(last_seen_at), updated_at = VALUES(updated_at)`,
-        [accountId, account.displayName, account.email || null, account.salt, account.passwordHash, JSON.stringify(account.data), account.isAdmin ? 1 : 0, account.lastLoginAt, account.lastSeenAt, account.createdAt, account.updatedAt]
+        [accountId, account.displayName, account.email || null, account.salt, account.passwordHash, JSON.stringify(account.data), account.isAdmin ? 1 : 0, toMySqlDateTime(account.lastLoginAt), toMySqlDateTime(account.lastSeenAt), toMySqlDateTime(account.createdAt), toMySqlDateTime(account.updatedAt)]
       );
     }
     if (hubChanged) {
