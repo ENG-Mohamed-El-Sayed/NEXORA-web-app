@@ -5,6 +5,7 @@ const path = require("path");
 const mysql = require("mysql2/promise");
 const nodemailer = require("nodemailer");
 const { runDatabaseMigrations } = require("./services/database-migrations");
+const { resolveDatabaseConfig } = require("./services/database-config");
 const webauthn = require("./services/webauthn");
 
 function loadEnvFile(file) {
@@ -65,16 +66,17 @@ function ttsUnavailable(res) {
   return res.status(200).json({ ok: false });
 }
 const publicDir = path.join(__dirname, "public");
-// Managed MySQL providers (PlanetScale, Aiven, Railway, ...) require TLS and
-// close idle connections aggressively, which is why the pool is tuned for a
-// serverless environment where each instance lives for a short time.
-const dbSslEnabled = /^(1|true|required|yes)$/i.test(String(process.env.DB_SSL || ""));
+// Managed MySQL providers (PlanetScale, Aiven, Railway, EthioDeploy, ...) expose
+// their connection settings either as DATABASE_URL/MYSQL_URL or as DB_* vars.
+// The pool is tuned for a serverless / short-lived environment.
+const dbConfig = resolveDatabaseConfig();
+const dbSslEnabled = dbConfig.ssl || /^(1|true|required|yes)$/i.test(String(process.env.DB_SSL || ""));
 const databasePool = mysql.createPool({
-  host: process.env.DB_HOST || "127.0.0.1",
-  port: Number(process.env.DB_PORT || 3306),
-  user: process.env.DB_USER || "root",
-  password: process.env.DB_PASSWORD || "",
-  database: process.env.DB_NAME || "nexora_app",
+  host: dbConfig.host,
+  port: dbConfig.port,
+  user: dbConfig.user,
+  password: dbConfig.password,
+  database: dbConfig.database,
   waitForConnections: true,
   connectionLimit: Number(process.env.DB_CONNECTION_LIMIT || 10),
   maxIdle: Number(process.env.DB_MAX_IDLE || 2),

@@ -1,5 +1,6 @@
 const fs = require("fs");
 const path = require("path");
+const { resolveDatabaseConfig } = require("../services/database-config");
 
 function loadEnvFile(file) {
   if (!fs.existsSync(file)) return;
@@ -21,14 +22,14 @@ function loadEnvFile(file) {
 
 loadEnvFile(path.join(__dirname, "..", ".env"));
 
+// Hosts such as EthioDeploy inject a single DATABASE_URL/MYSQL_URL instead of
+// the individual DB_* variables. Accept either source.
+const hasDatabaseUrl = Boolean(String(process.env.DATABASE_URL || process.env.MYSQL_URL || "").trim());
 const production = process.argv.includes("--production");
 const placeholder = /replace_with|your_|changeme|example\.com|xxxx/i;
 
 const required = [
-  "DB_HOST",
-  "DB_NAME",
-  "DB_USER",
-  "DB_PASSWORD",
+  ...(hasDatabaseUrl ? [] : ["DB_HOST", "DB_NAME", "DB_USER", "DB_PASSWORD"]),
   "ASSISTANT_SESSION_SECRET",
   "PASSWORD_RESET_SECRET",
   "PUBLIC_TOKEN_SECRET",
@@ -79,11 +80,16 @@ if (providedSecrets && uniqueSecrets.size !== providedSecrets) {
   errors.push("Reuse detected: every server secret must have its own unique value.");
 }
 
-const dbHost = value("DB_HOST").toLowerCase();
+const dbSettings = resolveDatabaseConfig();
+const dbHost = String(dbSettings.host || "").toLowerCase();
 if (production && ["127.0.0.1", "localhost", "::1"].includes(dbHost)) {
-  errors.push("DB_HOST points to localhost. Vercel cannot reach your machine; use a managed/public MySQL host.");
+  errors.push(
+    hasDatabaseUrl
+      ? "DATABASE_URL points to localhost. Deploy against a database the host can reach."
+      : "DB_HOST points to localhost. Vercel cannot reach your machine; use a managed/public MySQL host."
+  );
 }
-if (production && value("DB_USER").toLowerCase() === "root") {
+if (production && String(dbSettings.user || "").toLowerCase() === "root") {
   warnings.push("DB_USER is root. Use a dedicated database user with limited privileges in production.");
 }
 

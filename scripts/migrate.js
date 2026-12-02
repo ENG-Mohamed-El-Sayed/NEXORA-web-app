@@ -2,6 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const mysql = require("mysql2/promise");
 const { runDatabaseMigrations } = require("../services/database-migrations");
+const { resolveDatabaseConfig } = require("../services/database-config");
 
 function loadEnvFile(file) {
   if (!fs.existsSync(file)) return;
@@ -23,15 +24,18 @@ function loadEnvFile(file) {
 
 async function main() {
   loadEnvFile(path.join(__dirname, "..", ".env"));
+  const dbConfig = resolveDatabaseConfig();
+  const dbSslEnabled = dbConfig.ssl || /^(1|true|required|yes)$/i.test(String(process.env.DB_SSL || ""));
   const pool = mysql.createPool({
-    host: process.env.DB_HOST || "127.0.0.1",
-    port: Number(process.env.DB_PORT || 3306),
-    user: process.env.DB_USER || "root",
-    password: process.env.DB_PASSWORD || "",
-    database: process.env.DB_NAME || "nexora_app",
+    host: dbConfig.host,
+    port: dbConfig.port,
+    user: dbConfig.user,
+    password: dbConfig.password,
+    database: dbConfig.database,
     waitForConnections: true,
     connectionLimit: Number(process.env.DB_CONNECTION_LIMIT || 10),
-    enableKeepAlive: true
+    enableKeepAlive: true,
+    ...(dbSslEnabled ? { ssl: { rejectUnauthorized: false } } : {})
   });
   try {
     const result = await runDatabaseMigrations(pool, console);
