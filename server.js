@@ -3148,7 +3148,7 @@ app.get("*", (req, res) => {
 if (require.main === module) {
   ensureDatabaseReady()
     .then(() => app.listen(PORT, () => {
-      console.log(`NEXORA is running locally at http://localhost:${PORT}`);
+      console.log(`NEXORA is running on port ${PORT}`);
     }))
     .catch((error) => {
       console.error("NEXORA could not connect to MySQL. Import nexora_app.sql and check DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, and DB_NAME.", error.message);

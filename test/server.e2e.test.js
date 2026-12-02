@@ -152,7 +152,15 @@ test.test.before(async () => {
 
   server = spawn(process.execPath, ["server.js"], {
     cwd: ROOT,
-    env: { ...process.env, PORT: "3000" },
+    env: {
+      ...process.env,
+      PORT: "3000",
+      // The e2e suite runs against a local server, so keep WebAuthn and public
+      // links on the local origin even when .env points at the production domain.
+      WEBAUTHN_RP_ID: "localhost",
+      WEBAUTHN_ORIGIN: BASE,
+      PUBLIC_PROFILE_ORIGIN: BASE
+    },
     stdio: ["ignore", "pipe", "pipe"]
   });
   server.stdout.on("data", (chunk) => { serverLogs += chunk.toString(); });

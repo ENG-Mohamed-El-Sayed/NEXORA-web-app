@@ -14,6 +14,11 @@ const DEFAULT_TIMEOUT_MS = 60 * 1000;
 // always hash with the same secret when no environment secret is configured.
 const FALLBACK_CHALLENGE_SECRET = crypto.randomBytes(32).toString("hex");
 
+// Production defaults used when the hosting platform does not inject explicit
+// WebAuthn settings. Environment variables still override these values.
+const DEFAULT_WEBAUTHN_RP_ID = "nexora-web-app.ethiodeploy.app";
+const DEFAULT_WEBAUTHN_ORIGIN = "https://nexora-web-app.ethiodeploy.app";
+
 function normalizeOrigin(value) {
   try {
     const url = new URL(String(value || "").trim());
@@ -39,8 +44,8 @@ function parseChallengeTtl(value) {
 }
 
 function getWebAuthnConfig(overrides = {}) {
-  const rpID = validRpId(overrides.rpID ?? process.env.WEBAUTHN_RP_ID ?? "localhost");
-  const origin = normalizeOrigin(overrides.origin ?? process.env.WEBAUTHN_ORIGIN ?? "http://localhost:3000");
+  const rpID = validRpId(overrides.rpID ?? process.env.WEBAUTHN_RP_ID ?? DEFAULT_WEBAUTHN_RP_ID);
+  const origin = normalizeOrigin(overrides.origin ?? process.env.WEBAUTHN_ORIGIN ?? DEFAULT_WEBAUTHN_ORIGIN);
   const rpName = String(overrides.rpName ?? process.env.WEBAUTHN_RP_NAME ?? "NEXORA").trim().slice(0, 80) || "NEXORA";
   const challengeTTLMs = parseChallengeTtl(overrides.challengeTTLMs ?? process.env.WEBAUTHN_CHALLENGE_TTL_MS);
   const challengeSecret = String(
