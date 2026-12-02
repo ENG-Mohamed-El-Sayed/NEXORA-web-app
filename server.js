@@ -91,7 +91,7 @@ const faceBiometricSecret = process.env.FACE_BIOMETRIC_SECRET || passwordResetSe
 // Public QR tokens are high-entropy share links. Only their HMAC is stored in
 // the database; the plaintext token is returned once to the signed-in owner.
 const PUBLIC_TOKEN_SECRET = process.env.PUBLIC_TOKEN_SECRET || passwordResetSecret || "nexora-local-public-profile";
-const PUBLIC_TOKEN_ORIGIN = (process.env.PUBLIC_PROFILE_ORIGIN || `http://localhost:${PORT}`).replace(/\/+$/, "");
+const PUBLIC_TOKEN_ORIGIN = (process.env.PUBLIC_PROFILE_ORIGIN || "https://nexora-web-app.ethiodeploy.app").replace(/\/+$/, "");
 const PUBLIC_TOKEN_PATTERN = /^[A-Za-z0-9_-]{32}$/;
 // A separate key derived from the same server-side secret lets the backend
 // recover the active token for other devices. The HMAC is still used for every
