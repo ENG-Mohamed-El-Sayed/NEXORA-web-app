@@ -1247,6 +1247,12 @@ const dynamicIslandLimit = createRateLimiter({
   message: "Too many Dynamic Island requests. Please wait a minute and try again.",
   key: (req) => `ip:${requestAddress(req)}`
 });
+const publicMessageLimit = createRateLimiter({
+  windowMs: 60_000,
+  limit: 30,
+  message: "Too many messages. Please wait a minute and try again.",
+  key: (req) => `ip:${requestAddress(req)}|token:${String(req.params?.token || "")}`
+});
 
 function webauthnRequestOriginAllowed(req, res) {
   const origin = String(req.get("origin") || "").trim();
@@ -3052,6 +3058,45 @@ async function publicProfileReadHandler(req, res) {
   });
 }
 
+// Posting through a public QR link writes as the owner of that link. The token
+// is the identity and the group must belong to that account, so a visitor can
+// never post into another account's groups or impersonate anyone else.
+async function publicProfileMessageHandler(req, res) {
+  const record = await publicAccountByToken(String(req.params.token || ""));
+  if (!record) return res.status(404).json({ message: "Public profile not found." });
+  const groupId = publicText(req.body?.groupId, 100);
+  const group = publicAccountGroups(record.account).find((item) => String(item.id || "") === groupId);
+  if (!groupId || !group) return res.status(404).json({ message: "Study group not found." });
+  const body = publicText(req.body?.body, 2000).trim();
+  if (!body) return res.status(400).json({ message: "Message cannot be empty." });
+
+  const store = readStore();
+  const shared = store.sharedHub || emptyHub;
+  const message = {
+    id: crypto.randomUUID(),
+    authorId: record.accountId,
+    authorName: publicOwnerName(record.account),
+    body,
+    createdAt: new Date().toISOString()
+  };
+  const groups = (Array.isArray(shared.groups) ? shared.groups : []).map((item) => {
+    if (String(item?.id || "") !== groupId) return item;
+    const messages = Array.isArray(item.messages) ? item.messages : [];
+    return { ...item, messages: [...messages, message].slice(-200) };
+  });
+  await writeStore({ ...store, sharedHub: { ...shared, groups } });
+  res.json({
+    ok: true,
+    message: {
+      id: message.id,
+      authorId: message.authorId,
+      author: message.authorName,
+      body: message.body,
+      timestamp: message.createdAt
+    }
+  });
+}
+
 async function getPublicLinkHandler(req, res) {
   setPublicPageHeaders(res);
   const accountId = req.assistantAccountId;
@@ -3209,6 +3254,7 @@ app.post("/api/profile/public-link/regenerate", requireAccountToken, webauthnMan
 app.delete("/api/profile/public-link", requireAccountToken, webauthnManageLimit, asyncHandler(revokePublicLinkHandler));
 app.get("/api/public/profile/:token", publicNoStore, publicProfileLimit, asyncHandler(publicProfileHandler));
 app.post("/api/public/profile/:token/read", publicNoStore, publicProfileLimit, asyncHandler(publicProfileReadHandler));
+app.post("/api/public/profile/:token/messages", publicNoStore, publicMessageLimit, asyncHandler(publicProfileMessageHandler));
 app.get("/api/dynamic-island/reminders", publicNoStore, dynamicIslandLimit, asyncHandler(async (req, res) => {
   let payload;
   try {

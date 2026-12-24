@@ -84,6 +84,26 @@ a { color: var(--accent-2); }
 .pub-message-head strong { color: var(--accent-2); font-size: 0.84rem; overflow-wrap: anywhere; }
 .pub-message p { margin: 3px 0 0; font-size: 0.88rem; overflow-wrap: anywhere; white-space: pre-wrap; }
 .pub-message-time { display: block; margin-block-start: 4px; color: var(--muted); font-size: 0.68rem; line-height: 1.4; }
+.pub-reply-wrap { margin-block-start: 12px; }
+.pub-reply-form { display: flex; align-items: stretch; gap: 8px; }
+.pub-reply-form input {
+  flex: 1 1 auto; min-width: 0; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 8px;
+  color: var(--text); background: color-mix(in srgb, var(--text) 4%, transparent);
+  font: inherit; font-size: 0.88rem;
+}
+.pub-reply-form input::placeholder { color: var(--muted); }
+.pub-reply-form input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pub-reply-form button {
+  flex: 0 0 auto; padding: 10px 16px; border: 0; border-radius: 8px;
+  color: #041114; background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  font: inherit; font-size: 0.85rem; font-weight: 800; cursor: pointer;
+}
+.pub-reply-form button:disabled { opacity: 0.55; cursor: wait; }
+.pub-reply-error { margin: 6px 0 0; color: var(--danger); font-size: 0.8rem; }
+@media (max-width: 480px) {
+  .pub-reply-form { flex-direction: column; }
+}
 .pub-footer { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-block-start: 30px; padding: 22px 0 8px; border-block-start: 1px solid var(--line); color: var(--muted); font-size: 0.8rem; }
 .pub-footer-brand { display: inline-flex; align-items: center; color: var(--text); }
 .pub-footer-logo { display: block; width: auto; height: 30px; max-width: 100%; object-fit: contain; }

@@ -23,6 +23,8 @@
       unread: "{0} unread", openGroup: "Open {0}",
       publicChat: "Public chat", privateChat: "Private chat",
       members: "{0} members", due: "Due: {0}",
+      replyPlaceholder: "Write a message as {0}...", send: "Send", sending: "Sending...",
+      replyError: "Could not send your message. Please try again.",
       footerText: "Local educational platform for future-ready learners."
     },
     ar: {
@@ -42,6 +44,8 @@
       unread: "{0} غير مقروء", openGroup: "افتح {0}",
       publicChat: "محادثة عامة", privateChat: "محادثة خاصة",
       members: "{0} أعضاء", due: "الموعد: {0}",
+      replyPlaceholder: "اكتب رسالة باسم {0}...", send: "إرسال", sending: "جاري الإرسال...",
+      replyError: "مش قادر أبعت الرسالة، جرّب تاني.",
       footerText: "منصة تعليمية محلية للمتعلمين الجاهزين للمستقبل."
     }
   };
@@ -52,6 +56,7 @@
   var refreshInFlight = false;
   var pendingRead = Promise.resolve();
   var readInFlightGroups = {};
+  var sendInFlightGroupId = "";
   var currentProfile = null;
   var activeGroupId = "";
   var lastGroupsSignature = "";
@@ -208,10 +213,72 @@
     });
   }
 
+  function buildReplyForm(group, draft, errorText) {
+    var form = make("form", "pub-reply-form");
+    form.setAttribute("data-pub-reply", group.id);
+    var input = document.createElement("input");
+    input.name = "message";
+    input.type = "text";
+    input.maxLength = 2000;
+    input.required = true;
+    input.autocomplete = "off";
+    input.placeholder = format(c.replyPlaceholder, String(currentProfile && currentProfile.name || "").trim() || c.fallbackName);
+    input.value = draft || "";
+    var button = document.createElement("button");
+    button.type = "submit";
+    button.textContent = sendInFlightGroupId === group.id ? c.sending : c.send;
+    button.disabled = sendInFlightGroupId === group.id;
+    form.appendChild(input);
+    form.appendChild(button);
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      sendGroupMessage(group.id, form);
+    });
+    var wrapper = make("div", "pub-reply-wrap");
+    wrapper.appendChild(form);
+    if (errorText) wrapper.appendChild(make("p", "pub-reply-error", errorText));
+    return wrapper;
+  }
+
+  async function sendGroupMessage(groupId, form) {
+    if (!pollToken || !groupId || sendInFlightGroupId) return;
+    var input = form.elements.message;
+    var body = String(input.value || "").trim();
+    if (!body) return;
+    sendInFlightGroupId = groupId;
+    var button = form.querySelector("button[type=submit]");
+    var errorNode = form.parentNode.querySelector(".pub-reply-error");
+    if (errorNode) errorNode.remove();
+    if (button) { button.disabled = true; button.textContent = c.sending; }
+    try {
+      var response = await fetch("/api/public/profile/" + encodeURIComponent(pollToken) + "/messages", {
+        method: "POST",
+        cache: "no-store",
+        credentials: "omit",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ groupId: groupId, body: body })
+      });
+      if (!response.ok) throw new Error("message request failed: " + response.status);
+      input.value = "";
+      await refreshPublicData();
+    } catch (error) {
+      if (form.parentNode && !form.parentNode.querySelector(".pub-reply-error")) {
+        form.parentNode.appendChild(make("p", "pub-reply-error", c.replyError));
+      }
+    } finally {
+      sendInFlightGroupId = "";
+      if (button && button.isConnected) { button.disabled = false; button.textContent = c.send; }
+    }
+  }
+
   function renderMessages(profile, preserveScroll) {
     var target = byId("pubMessages");
     var previousList = target.querySelector(".pub-message-scroll");
+    var previousInput = target.querySelector(".pub-reply-form input[name=message]");
     var previousScroll = preserveScroll && previousList ? previousList.scrollTop : 0;
+    var previousDraft = previousInput ? previousInput.value : "";
+    var previousErrorNode = target.querySelector(".pub-reply-error");
+    var previousError = previousErrorNode ? previousErrorNode.textContent : "";
     clear(target);
     var groups = profile.groups || [];
     if (!groups.length) {
@@ -226,28 +293,28 @@
     var block = make("article", "pub-item pub-message-group-card");
     block.appendChild(make("p", "pub-message-group", group.name || c.fallbackName));
     var messages = group.messages || [];
-    if (!messages.length) {
-      block.appendChild(make("p", "pub-empty", c.noGroupMessages));
-      target.appendChild(block);
-      return;
-    }
     var list = make("div", "pub-message-list pub-message-scroll");
-    messages.forEach(function (message) {
-      var row = make("div", "pub-message");
-      var head = make("div", "pub-message-head");
-      head.appendChild(make("strong", "", message.author || c.fallbackName));
-      row.appendChild(head);
-      row.appendChild(make("p", "", message.body || ""));
-      var timestamp = String(message.timestamp || "").trim();
-      var label = formatDate(timestamp);
-      if (label) {
-        var time = make("time", "pub-message-time", label);
-        if (!isNaN(new Date(timestamp).getTime())) time.setAttribute("datetime", timestamp);
-        row.appendChild(time);
-      }
-      list.appendChild(row);
-    });
+    if (!messages.length) {
+      list.appendChild(make("p", "pub-empty", c.noGroupMessages));
+    } else {
+      messages.forEach(function (message) {
+        var row = make("div", "pub-message");
+        var head = make("div", "pub-message-head");
+        head.appendChild(make("strong", "", message.author || c.fallbackName));
+        row.appendChild(head);
+        row.appendChild(make("p", "", message.body || ""));
+        var timestamp = String(message.timestamp || "").trim();
+        var label = formatDate(timestamp);
+        if (label) {
+          var time = make("time", "pub-message-time", label);
+          if (!isNaN(new Date(timestamp).getTime())) time.setAttribute("datetime", timestamp);
+          row.appendChild(time);
+        }
+        list.appendChild(row);
+      });
+    }
     block.appendChild(list);
+    block.appendChild(buildReplyForm(group, previousDraft, previousError));
     target.appendChild(block);
     list.scrollTop = preserveScroll ? previousScroll : list.scrollHeight;
   }
