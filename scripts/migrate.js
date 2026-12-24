@@ -3,6 +3,7 @@ const path = require("path");
 const mysql = require("mysql2/promise");
 const { runDatabaseMigrations } = require("../services/database-migrations");
 const { resolveDatabaseConfig } = require("../services/database-config");
+const { seedDynamicIsland, readSeedData } = require("../services/dynamic-island-store");
 
 function loadEnvFile(file) {
   if (!fs.existsSync(file)) return;
@@ -40,6 +41,7 @@ async function main() {
   try {
     const result = await runDatabaseMigrations(pool, console);
     console.log(`Database migrations complete. Email unique index: ${result.emailIndex.reason}.`);
+    await seedDynamicIsland(pool, readSeedData(), console);
   } finally {
     await pool.end();
   }

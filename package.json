@@ -6,6 +6,8 @@
   "scripts": {
     "start": "node server.js",
     "migrate": "node scripts/migrate.js",
+    "build:island": "node scripts/build-dynamic-island-data.js",
+    "seed:island": "node scripts/seed-dynamic-island.js",
     "preflight": "node scripts/preflight.js",
     "preflight:prod": "node scripts/preflight.js --production",
     "test": "node --test --test-concurrency=1 --test-force-exit"

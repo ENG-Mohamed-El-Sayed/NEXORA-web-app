@@ -1,0 +1,366 @@
+@font-face {
+  font-family: "Nexora Amiri Quran";
+  src: url("/fonts/amiri-quran-arabic-400-normal.woff2") format("woff2"),
+       url("/fonts/AmiriQuran-Regular.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+/* Dynamic Island — uses the site's own variables only (styles.css / public-profile.css). */
+.ni-root {
+  position: fixed;
+  z-index: 2000;
+  top: calc(env(safe-area-inset-top, 0px) + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: max-content;
+  max-width: calc(100vw - 20px);
+  color: var(--text);
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  line-height: 1.45;
+  text-align: start;
+}
+
+.ni-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: 100%;
+  max-height: 220px;
+  margin-inline: auto;
+  padding: 9px 17px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--text);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  font: inherit;
+  text-align: center;
+  overflow: visible;
+  transition: max-height .35s ease, padding .35s ease, opacity .22s ease, border-color .25s ease, box-shadow .25s ease;
+}
+
+.ni-pill:hover { border-color: var(--accent); }
+.ni-pill:focus-visible { outline: 3px solid var(--accent-3); outline-offset: 3px; }
+
+.ni-root[data-expanded="true"] .ni-pill {
+  max-height: 0;
+  padding-block: 0;
+  border-width: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ni-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent);
+}
+
+.ni-pill-text {
+  display: block;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: normal;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  text-overflow: clip;
+  transition: opacity .4s ease;
+}
+
+.ni-pill-text.fading { opacity: 0; }
+
+.ni-quran {
+  font-family: "Nexora Amiri Quran", "Amiri Quran", serif;
+  font-size: clamp(1rem, 3.6vw, 1.18rem);
+  font-weight: 400;
+  line-height: 1.6;
+  direction: rtl;
+  letter-spacing: normal !important;
+  text-overflow: clip;
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.ni-reference {
+  display: block;
+  color: var(--muted);
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: normal;
+}
+
+.ni-root[data-fired="true"] .ni-pill {
+  border-color: var(--accent-3);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-3) 30%, transparent), var(--shadow);
+}
+
+.ni-root[data-fired="true"] .ni-dot {
+  background: var(--accent-3);
+  box-shadow: 0 0 12px var(--accent-3);
+}
+
+.ni-panel {
+  width: min(440px, calc(100vw - 20px));
+  max-height: 0;
+  margin-inline: auto;
+  border: 1px solid transparent;
+  border-radius: 22px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  overflow: hidden;
+  transition: max-height .38s cubic-bezier(.2, .8, .2, 1), opacity .28s ease, visibility .28s ease, border-radius .35s ease, border-color .25s ease;
+}
+
+.ni-root[data-expanded="true"] .ni-panel {
+  max-height: min(78vh, 720px);
+  border-color: var(--line);
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.ni-panel-scroll {
+  max-height: min(78vh, 720px);
+  padding: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  gap: 12px;
+}
+
+.ni-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ni-clock { display: grid; gap: 2px; }
+.ni-time { font-size: 1.5rem; font-weight: 900; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.ni-date { color: var(--muted); font-size: 0.8rem; font-weight: 700; }
+
+.ni-close {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--text);
+  background: var(--bg);
+  font-size: 1.2rem;
+  line-height: 1;
+}
+
+.ni-close:hover { border-color: var(--accent); }
+
+.ni-fired-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border: 1px solid var(--accent-3);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent-3) 14%, var(--bg));
+  font-size: 0.88rem;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.ni-fired-banner[hidden] { display: none; }
+.ni-fired-tag {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: #041114;
+  background: var(--accent-3);
+  font-size: 0.72rem;
+  font-weight: 900;
+}
+
+.ni-reminder-card {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+.ni-reminder-meta {
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.ni-reminder-text {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.6;
+  letter-spacing: normal;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
+
+.ni-reminder-text.ni-quran { font-size: clamp(1.15rem, 4vw, 1.4rem); font-weight: 400; }
+
+.ni-form {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+.ni-field { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 0.76rem; font-weight: 800; }
+.ni-field input {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--panel);
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.ni-repeat {
+  grid-column: 1 / -1;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.ni-repeat input { width: 16px; height: 16px; accent-color: var(--accent); }
+
+.ni-submit {
+  grid-column: 1 / -1;
+  min-height: 42px;
+  border: 0;
+  border-radius: 8px;
+  padding: 0 16px;
+  color: #041114;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  box-shadow: 0 10px 26px color-mix(in srgb, var(--accent) 20%, transparent);
+  font-weight: 900;
+}
+
+.ni-notify {
+  grid-column: 1 / -1;
+  min-height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0 12px;
+  color: var(--text);
+  background: var(--panel);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.ni-notify:hover { border-color: var(--accent); }
+.ni-notify[hidden] { display: none; }
+
+.ni-notice {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.45;
+}
+
+.ni-section-title { margin: 0; color: var(--muted); font-size: 0.76rem; font-weight: 800; text-transform: uppercase; }
+.ni-alarms { display: grid; gap: 8px; }
+.ni-empty { margin: 0; color: var(--muted); font-size: 0.82rem; }
+
+.ni-alarm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.ni-alarm-info { display: grid; gap: 2px; min-width: 0; }
+.ni-alarm-name { font-size: 0.88rem; font-weight: 800; overflow-wrap: anywhere; }
+.ni-alarm-time { color: var(--muted); font-size: 0.76rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ni-alarm-delete {
+  flex: 0 0 auto;
+  min-width: 34px;
+  min-height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--panel);
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.ni-alarm-delete:hover { border-color: var(--accent-3); }
+
+.ni-attribution {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.7rem;
+  text-align: center;
+  line-height: 1.5;
+}
+
+.ni-attribution a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+
+/* Keep site navigation clear of the floating island at every width. */
+body.ni-host .nav { padding-top: calc(var(--ni-pill-height, 54px) + env(safe-area-inset-top, 0px) + 18px); }
+body.ni-host .pub-nav-inner { padding-top: calc(var(--ni-pill-height, 54px) + env(safe-area-inset-top, 0px) + 10px); padding-bottom: 8px; }
+
+@media (max-width: 480px) {
+  .ni-panel-scroll { padding: 13px; }
+  .ni-form { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ni-pill,
+  .ni-panel,
+  .ni-pill-text { transition-duration: 0.001ms !important; }
+}

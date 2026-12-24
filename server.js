@@ -6,6 +6,7 @@ const mysql = require("mysql2/promise");
 const nodemailer = require("nodemailer");
 const { runDatabaseMigrations } = require("./services/database-migrations");
 const { resolveDatabaseConfig } = require("./services/database-config");
+const { loadDynamicIsland, readSeedData, seedDynamicIsland } = require("./services/dynamic-island-store");
 const webauthn = require("./services/webauthn");
 
 function loadEnvFile(file) {
@@ -198,6 +199,14 @@ async function initializeDatabase() {
   // NEXORA_SKIP_MIGRATIONS=true, so cold starts only read the schema.
   if (String(process.env.NEXORA_SKIP_MIGRATIONS || "").toLowerCase() !== "true") {
     await runDatabaseMigrations(databasePool, console);
+    try {
+      const [countRows] = await databasePool.query("SELECT COUNT(*) AS total FROM dynamic_island_reminders");
+      if (Number(countRows[0]?.total || 0) === 0) {
+        await seedDynamicIsland(databasePool, readSeedData(), console);
+      }
+    } catch (error) {
+      console.warn("Dynamic Island initial seed skipped:", error.message);
+    }
   }
   const [accounts] = await databasePool.query("SELECT account_id, display_name, email, salt, password_hash, account_data, is_admin, last_login_at, last_seen_at, created_at, updated_at FROM accounts");
   const [states] = await databasePool.query("SELECT state_value FROM app_state WHERE state_key = 'shared_hub' LIMIT 1");
@@ -1230,6 +1239,12 @@ const publicProfileLimit = createRateLimiter({
   windowMs: 60_000,
   limit: 120,
   message: "Too many public profile requests. Please wait a minute and try again.",
+  key: (req) => `ip:${requestAddress(req)}`
+});
+const dynamicIslandLimit = createRateLimiter({
+  windowMs: 60_000,
+  limit: 60,
+  message: "Too many Dynamic Island requests. Please wait a minute and try again.",
   key: (req) => `ip:${requestAddress(req)}`
 });
 
@@ -3194,6 +3209,19 @@ app.post("/api/profile/public-link/regenerate", requireAccountToken, webauthnMan
 app.delete("/api/profile/public-link", requireAccountToken, webauthnManageLimit, asyncHandler(revokePublicLinkHandler));
 app.get("/api/public/profile/:token", publicNoStore, publicProfileLimit, asyncHandler(publicProfileHandler));
 app.post("/api/public/profile/:token/read", publicNoStore, publicProfileLimit, asyncHandler(publicProfileReadHandler));
+app.get("/api/dynamic-island/reminders", publicNoStore, dynamicIslandLimit, asyncHandler(async (req, res) => {
+  let payload;
+  try {
+    payload = await loadDynamicIsland(databasePool);
+    if (!Array.isArray(payload.verses) || payload.verses.length === 0) {
+      payload = readSeedData();
+    }
+  } catch (error) {
+    if (error?.code !== "ER_NO_SUCH_TABLE") console.warn("Dynamic Island database read failed:", error.message);
+    payload = readSeedData();
+  }
+  res.json(payload);
+}));
 app.get("/u/:token", publicNoStore, asyncHandler(async (req, res) => {
   const token = String(req.params.token || "");
   if (!PUBLIC_TOKEN_PATTERN.test(token)) return res.status(404).send("Public profile not found.");

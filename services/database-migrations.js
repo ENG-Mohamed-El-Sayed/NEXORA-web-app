@@ -84,6 +84,32 @@ const CREATE_TABLE_STATEMENTS = [
     KEY group_member_reads_account (account_id),
     CONSTRAINT fk_group_member_reads_account FOREIGN KEY (account_id) REFERENCES accounts (account_id)
       ON DELETE CASCADE ON UPDATE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS dynamic_island_reminders (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    seed_key CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    kind ENUM('verse', 'adhkar', 'salawat') NOT NULL,
+    sort_order INT UNSIGNED NOT NULL DEFAULT 0,
+    surah SMALLINT UNSIGNED NULL,
+    ayah SMALLINT UNSIGNED NULL,
+    surah_name_ar VARCHAR(80) NULL,
+    surah_name_en VARCHAR(120) NULL,
+    text MEDIUMTEXT NOT NULL,
+    en_text MEDIUMTEXT NULL,
+    reference VARCHAR(160) NULL,
+    source VARCHAR(255) NULL,
+    active TINYINT(1) NOT NULL DEFAULT 1,
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (id),
+    UNIQUE KEY uniq_dynamic_island_seed_key (seed_key),
+    KEY dynamic_island_order (active, sort_order)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS dynamic_island_meta (
+    meta_key VARCHAR(64) NOT NULL,
+    meta_value TEXT NOT NULL,
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (meta_key)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
 ];
 
