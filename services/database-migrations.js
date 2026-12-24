@@ -74,6 +74,16 @@ const CREATE_TABLE_STATEMENTS = [
     PRIMARY KEY (account_id),
     CONSTRAINT fk_account_face_profiles_account FOREIGN KEY (account_id) REFERENCES accounts (account_id)
       ON DELETE CASCADE ON UPDATE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS group_member_reads (
+    group_id VARCHAR(100) NOT NULL,
+    account_id VARCHAR(48) NOT NULL,
+    last_read_message_id VARCHAR(100) NULL,
+    read_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (group_id, account_id),
+    KEY group_member_reads_account (account_id),
+    CONSTRAINT fk_group_member_reads_account FOREIGN KEY (account_id) REFERENCES accounts (account_id)
+      ON DELETE CASCADE ON UPDATE CASCADE
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
 ];
 

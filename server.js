@@ -1224,11 +1224,11 @@ const passwordResetConfirmLimit = createRateLimiter({
   key: (req) => `ip:${requestAddress(req)}`
 });
 
-// Public QR profile reads are unauthenticated, so keep the bucket small enough
-// to slow token guessing while staying comfortable for a single browser.
+// Public QR profile reads and group-read updates are unauthenticated, so keep
+// the bucket bounded while allowing 3-second polling plus read updates.
 const publicProfileLimit = createRateLimiter({
   windowMs: 60_000,
-  limit: 60,
+  limit: 120,
   message: "Too many public profile requests. Please wait a minute and try again.",
   key: (req) => `ip:${requestAddress(req)}`
 });
@@ -2875,13 +2875,69 @@ function publicImage(value) {
   return /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(image) ? image : "";
 }
 
-function buildPublicProfile(account) {
+function publicOwnerName(account) {
+  const user = account?.data?.user || {};
+  return publicText(user.profile?.displayName || user.displayName || account.displayName, 80) || "NEXORA";
+}
+
+// Every study group the QR profile owner belongs to, with its messages. The
+// public-consent switch only changes the "Public chat" badge: it must never hide
+// group messages from the owner's own QR page (that was why messages never showed).
+function publicAccountGroups(account) {
+  const personalHub = account.data?.hub || {};
+  const sharedHub = normalizeSharedHub(databaseStore?.sharedHub || emptyHub);
+  const joinedIds = new Set((Array.isArray(personalHub.joinedGroupIds) ? personalHub.joinedGroupIds : []).map(String));
+  const accountId = String(account.accountId || "");
+  return (Array.isArray(sharedHub.groups) ? sharedHub.groups : [])
+    .filter((group) => joinedIds.has(String(group.id)) || (Array.isArray(group.members) && group.members.some((member) => String(member?.accountId) === accountId)));
+}
+
+function publicGroupMessages(group) {
+  const list = (Array.isArray(group?.messages) ? group.messages : [])
+    .filter((message) => message && typeof message === "object" && message.id)
+    .slice(-100);
+  return list.map((message) => ({
+    id: publicText(message.id, 100),
+    authorId: publicText(message.authorId, 48),
+    author: publicText(message.authorName || "Student", 80),
+    body: publicText(message.body, 2000),
+    timestamp: publicText(message.createdAt || message.timestamp, 40)
+  })).filter((message) => message.id && message.body);
+}
+
+function isOwnPublicMessage(message, accountId, ownerName) {
+  const authorId = String(message.authorId || "");
+  if (authorId) return authorId === accountId;
+  const author = String(message.author || "");
+  return Boolean(ownerName && author && author === ownerName);
+}
+
+function countPublicUnread(messages, accountId, ownerName, lastReadMessageId) {
+  const readId = String(lastReadMessageId || "");
+  const readIndex = readId ? messages.findIndex((message) => message.id === readId) : -1;
+  return messages.slice(readIndex + 1)
+    .filter((message) => !isOwnPublicMessage(message, accountId, ownerName)).length;
+}
+
+async function publicReadPositions(accountId) {
+  try {
+    const [rows] = await databasePool.query(
+      "SELECT group_id, last_read_message_id FROM group_member_reads WHERE account_id = ?",
+      [accountId]
+    );
+    return new Map(rows.map((row) => [String(row.group_id), String(row.last_read_message_id || "")]));
+  } catch (error) {
+    if (error?.code !== "ER_NO_SUCH_TABLE") throw error;
+    return new Map();
+  }
+}
+
+function buildPublicProfile(account, readPositions = new Map()) {
   const data = account.data || {};
   const user = data.user || {};
   const sis = data.sis || {};
   const personalHub = data.hub || {};
-  const sharedHub = normalizeSharedHub(databaseStore?.sharedHub || emptyHub());
-  const name = publicText(user.profile?.displayName || user.displayName || account.displayName, 80) || "NEXORA";
+  const name = publicOwnerName(account);
   const image = publicImage(user.profile?.avatar || user.profile?.image || user.avatar || "");
   const tasks = Array.isArray(sis.tasks) ? sis.tasks.filter((task) => task && typeof task === "object") : [];
   const mapTask = (task) => ({
@@ -2893,29 +2949,23 @@ function buildPublicProfile(account) {
   const pendingTasks = tasks.filter((task) => task.completed !== true).slice(0, 50).map(mapTask);
   const badges = [...new Set([...(Array.isArray(user.badges) ? user.badges : []), ...(Array.isArray(personalHub.badges) ? personalHub.badges : [])])]
     .map((badge) => publicText(badge, 60)).filter(Boolean).slice(0, 16);
-  const joinedIds = new Set((Array.isArray(personalHub.joinedGroupIds) ? personalHub.joinedGroupIds : []).map(String));
   const accountId = String(account.accountId || "");
-  const groups = (Array.isArray(sharedHub.groups) ? sharedHub.groups : [])
-    .filter((group) => joinedIds.has(String(group.id)) || (Array.isArray(group.members) && group.members.some((member) => String(member?.accountId) === accountId)))
-    .slice(0, 30)
-    .map((group) => {
-      const shared = group.publicConsent === true;
-      const messages = shared && Array.isArray(group.messages)
-        ? group.messages.slice(-30).map((message) => ({
-            author: publicText(message?.authorName || "Student", 80),
-            body: publicText(message?.body, 2000),
-            timestamp: publicText(message?.createdAt, 40)
-          })).filter((message) => message.body)
-        : [];
-      return {
-        name: publicText(group.name, 120) || "Study group",
-        subject: publicText(group.subject, 80),
-        description: publicText(group.description, 500),
-        memberCount: Array.isArray(group.members) ? group.members.length : 0,
-        messagesShared: shared,
-        messages
-      };
-    });
+  const groups = publicAccountGroups(account).map((group) => {
+    const groupId = String(group.id || "");
+    const messages = publicGroupMessages(group);
+    const lastReadMessageId = String(readPositions.get(groupId) || "");
+    return {
+      id: groupId,
+      name: publicText(group.name, 120) || "Study group",
+      subject: publicText(group.subject, 80),
+      description: publicText(group.description, 500),
+      memberCount: Array.isArray(group.members) ? group.members.length : 0,
+      messagesShared: group.publicConsent === true,
+      lastReadMessageId,
+      unreadCount: countPublicUnread(messages, accountId, name, lastReadMessageId),
+      messages
+    };
+  });
   const points = ["user", "sis", "hub"].reduce((total, key) => {
     const value = (data[key] || {}).points;
     return total + (Number.isFinite(Number(value)) ? Number(value) : 0);
@@ -2931,26 +2981,60 @@ function buildPublicProfile(account) {
   };
 }
 
-async function publicProfileHandler(req, res) {
-  const token = String(req.params.token || "");
-  if (!PUBLIC_TOKEN_PATTERN.test(token)) return res.status(404).json({ message: "Public profile not found." });
-  const hash = hashPublicToken(token);
+async function publicAccountByToken(token) {
+  if (!PUBLIC_TOKEN_PATTERN.test(token)) return null;
   const [rows] = await databasePool.query(
     `SELECT account_id, display_name, account_data, public_token_hash, public_token_revoked_at
      FROM accounts WHERE public_token_hash = ? LIMIT 1`,
-    [hash]
+    [hashPublicToken(token)]
   );
   const row = rows[0];
-  if (!row || !row.public_token_hash || row.public_token_revoked_at) {
-    return res.status(404).json({ message: "Public profile not found." });
-  }
+  if (!row || !row.public_token_hash || row.public_token_revoked_at) return null;
   const store = readStore();
   const account = store.accounts[row.account_id] || {
     accountId: row.account_id,
     displayName: row.display_name,
     data: parseDatabaseJson(row.account_data, createProfile(row.display_name, row.account_id))
   };
-  res.json({ profile: buildPublicProfile({ ...account, accountId: row.account_id }) });
+  return { accountId: row.account_id, account: { ...account, accountId: row.account_id } };
+}
+
+async function publicProfileHandler(req, res) {
+  const record = await publicAccountByToken(String(req.params.token || ""));
+  if (!record) return res.status(404).json({ message: "Public profile not found." });
+  const readPositions = await publicReadPositions(record.accountId);
+  res.json({ profile: buildPublicProfile(record.account, readPositions) });
+}
+
+async function publicProfileReadHandler(req, res) {
+  const record = await publicAccountByToken(String(req.params.token || ""));
+  if (!record) return res.status(404).json({ message: "Public profile not found." });
+  const groupId = publicText(req.body?.groupId, 100);
+  const group = publicAccountGroups(record.account).find((item) => String(item.id || "") === groupId);
+  if (!groupId || !group) return res.status(404).json({ message: "Study group not found." });
+
+  const messages = publicGroupMessages(group);
+  const lastId = messages.length ? messages[messages.length - 1].id : "";
+  let lastReadMessageId = lastId;
+  if (req.body && Object.prototype.hasOwnProperty.call(req.body, "messageId")) {
+    const candidate = publicText(req.body.messageId, 100);
+    if (candidate && !messages.some((message) => message.id === candidate)) {
+      return res.status(400).json({ message: "Message not found in this study group." });
+    }
+    lastReadMessageId = candidate;
+  }
+  await databasePool.query(
+    `INSERT INTO group_member_reads (group_id, account_id, last_read_message_id, read_at)
+     VALUES (?, ?, ?, NOW(3))
+     ON DUPLICATE KEY UPDATE last_read_message_id = VALUES(last_read_message_id), read_at = NOW(3)`,
+    [groupId, record.accountId, lastReadMessageId || null]
+  );
+  res.json({
+    ok: true,
+    groupId,
+    lastReadMessageId,
+    unreadCount: countPublicUnread(messages, record.accountId, publicOwnerName(record.account), lastReadMessageId)
+  });
 }
 
 async function getPublicLinkHandler(req, res) {
@@ -3109,6 +3193,7 @@ app.get("/api/profile/public-link", requireAccountToken, asyncHandler(getPublicL
 app.post("/api/profile/public-link/regenerate", requireAccountToken, webauthnManageLimit, asyncHandler(regeneratePublicLinkHandler));
 app.delete("/api/profile/public-link", requireAccountToken, webauthnManageLimit, asyncHandler(revokePublicLinkHandler));
 app.get("/api/public/profile/:token", publicNoStore, publicProfileLimit, asyncHandler(publicProfileHandler));
+app.post("/api/public/profile/:token/read", publicNoStore, publicProfileLimit, asyncHandler(publicProfileReadHandler));
 app.get("/u/:token", publicNoStore, asyncHandler(async (req, res) => {
   const token = String(req.params.token || "");
   if (!PUBLIC_TOKEN_PATTERN.test(token)) return res.status(404).send("Public profile not found.");

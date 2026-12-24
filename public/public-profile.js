@@ -18,6 +18,9 @@
       headingBadges: "Badges", headingGroups: "Study groups", headingMessages: "Group messages",
       noTasks: "No tasks to show yet.", noBadges: "No badges yet.", noGroups: "No study groups yet.",
       noMessages: "No messages to show yet.", privateMessages: "Messages are private.",
+      selectGroup: "Select a study group to read its messages.",
+      noGroupMessages: "No messages in this group yet.",
+      unread: "{0} unread", openGroup: "Open {0}",
       publicChat: "Public chat", privateChat: "Private chat",
       members: "{0} members", due: "Due: {0}",
       footerText: "Local educational platform for future-ready learners."
@@ -34,14 +37,23 @@
       headingBadges: "الأوسمة", headingGroups: "مجموعات الدراسة", headingMessages: "رسائل المجموعة",
       noTasks: "مافيش مهام لسه.", noBadges: "مافيش أوسمة لسه.", noGroups: "مافيش مجموعات دراسة لسه.",
       noMessages: "مافيش رسائل لسه.", privateMessages: "الرسائل خاصة.",
+      selectGroup: "اختار مجموعة دراسة عشان تقرأ رسايلها.",
+      noGroupMessages: "مافيش رسائل في المجموعة دي لسه.",
+      unread: "{0} غير مقروء", openGroup: "افتح {0}",
       publicChat: "محادثة عامة", privateChat: "محادثة خاصة",
       members: "{0} أعضاء", due: "الموعد: {0}",
       footerText: "منصة تعليمية محلية للمتعلمين الجاهزين للمستقبل."
     }
   };
   var c = COPY[lang];
+  var POLL_INTERVAL_MS = 3000;
   var pollToken = "";
   var pollTimer = null;
+  var refreshInFlight = false;
+  var pendingRead = Promise.resolve();
+  var readInFlightGroups = {};
+  var currentProfile = null;
+  var activeGroupId = "";
   var lastGroupsSignature = "";
   var lastMessagesSignature = "";
 
@@ -141,6 +153,24 @@
     badges.forEach(function (badge) { target.appendChild(make("span", "pub-badge", badge)); });
   }
 
+  function findGroup(groupId) {
+    if (!currentProfile || !groupId) return null;
+    return (currentProfile.groups || []).find(function (group) { return group.id === groupId; }) || null;
+  }
+
+  function groupsSignature(profile) {
+    return JSON.stringify((profile.groups || []).map(function (group) {
+      return [group.id, group.name, group.subject, group.description, group.memberCount, group.messagesShared === true, Math.max(0, Number(group.unreadCount) || 0), group.lastReadMessageId || "", group.id === activeGroupId];
+    }));
+  }
+
+  function messagesSignature(profile) {
+    var group = (profile.groups || []).find(function (item) { return item.id === activeGroupId; });
+    return JSON.stringify([activeGroupId, group ? (group.messages || []).map(function (message) {
+      return [message.id, message.author, message.body, message.timestamp];
+    }) : []]);
+  }
+
   function renderGroups(profile) {
     var target = byId("pubGroups");
     clear(target);
@@ -150,75 +180,138 @@
       return;
     }
     groups.forEach(function (group) {
-      var item = make("article", "pub-item");
-      var head = make("div", "pub-group-head");
-      head.appendChild(make("strong", "", String(group.name || "").trim() || c.fallbackName));
+      var isActive = Boolean(group.id) && group.id === activeGroupId;
+      var item = make("button", "pub-item pub-group-button" + (isActive ? " active" : ""));
+      item.type = "button";
+      if (group.id) item.setAttribute("data-group-id", group.id);
+      if (isActive) item.setAttribute("aria-current", "true");
+      item.setAttribute("aria-label", format(c.openGroup, String(group.name || "").trim() || c.fallbackName));
+      var head = make("span", "pub-group-head");
+      var titleRow = make("span", "pub-group-title-row");
+      titleRow.appendChild(make("strong", "", String(group.name || "").trim() || c.fallbackName));
+      var unread = Math.max(0, Number(group.unreadCount) || 0);
+      if (unread > 0) {
+        var badge = make("span", "pub-unread-badge", unread > 99 ? "99+" : String(unread));
+        badge.setAttribute("aria-label", format(c.unread, unread));
+        badge.title = format(c.unread, unread);
+        titleRow.appendChild(badge);
+      }
+      head.appendChild(titleRow);
       head.appendChild(make("span", "pub-pill" + (group.messagesShared ? " accent" : " muted"), group.messagesShared ? c.publicChat : c.privateChat));
       if (String(group.subject || "").trim()) head.appendChild(make("span", "pub-pill", group.subject));
       if (Number(group.memberCount) > 0) head.appendChild(make("span", "pub-pill", format(c.members, group.memberCount)));
       item.appendChild(head);
       var description = String(group.description || "").trim();
-      if (description) item.appendChild(make("p", "", description));
+      if (description) item.appendChild(make("span", "pub-group-desc", description));
+      item.addEventListener("click", function () { openGroup(group.id); });
       target.appendChild(item);
     });
   }
 
-  function renderMessages(profile) {
+  function renderMessages(profile, preserveScroll) {
     var target = byId("pubMessages");
+    var previousList = target.querySelector(".pub-message-scroll");
+    var previousScroll = preserveScroll && previousList ? previousList.scrollTop : 0;
     clear(target);
     var groups = profile.groups || [];
-    var hasShared = groups.some(function (group) { return group.messagesShared === true && (group.messages || []).length > 0; });
-    if (!hasShared) {
-      target.appendChild(make("p", "pub-empty", groups.length ? c.privateMessages : c.noMessages));
+    if (!groups.length) {
+      empty(target, c.noMessages);
       return;
     }
-    groups.forEach(function (group) {
-      if (group.messagesShared !== true) return;
-      var messages = group.messages || [];
-      if (!messages.length) return;
-      var block = make("article", "pub-item pub-message-group-card");
-      block.appendChild(make("p", "pub-message-group", group.name || c.fallbackName));
-      var list = make("div", "pub-message-list");
-      messages.forEach(function (message) {
-        var row = make("div", "pub-message");
-        var head = make("div", "pub-message-head");
-        head.appendChild(make("strong", "", message.author || c.fallbackName));
-        row.appendChild(head);
-        row.appendChild(make("p", "", message.body || ""));
-        var timestamp = String(message.timestamp || "").trim();
-        var label = formatDate(timestamp);
-        if (label) {
-          var time = make("time", "pub-message-time", label);
-          if (!isNaN(new Date(timestamp).getTime())) time.setAttribute("datetime", timestamp);
-          row.appendChild(time);
-        }
-        list.appendChild(row);
-      });
-      block.appendChild(list);
+    var group = groups.find(function (item) { return Boolean(activeGroupId) && item.id === activeGroupId; });
+    if (!group) {
+      empty(target, c.selectGroup);
+      return;
+    }
+    var block = make("article", "pub-item pub-message-group-card");
+    block.appendChild(make("p", "pub-message-group", group.name || c.fallbackName));
+    var messages = group.messages || [];
+    if (!messages.length) {
+      block.appendChild(make("p", "pub-empty", c.noGroupMessages));
       target.appendChild(block);
+      return;
+    }
+    var list = make("div", "pub-message-list pub-message-scroll");
+    messages.forEach(function (message) {
+      var row = make("div", "pub-message");
+      var head = make("div", "pub-message-head");
+      head.appendChild(make("strong", "", message.author || c.fallbackName));
+      row.appendChild(head);
+      row.appendChild(make("p", "", message.body || ""));
+      var timestamp = String(message.timestamp || "").trim();
+      var label = formatDate(timestamp);
+      if (label) {
+        var time = make("time", "pub-message-time", label);
+        if (!isNaN(new Date(timestamp).getTime())) time.setAttribute("datetime", timestamp);
+        row.appendChild(time);
+      }
+      list.appendChild(row);
     });
+    block.appendChild(list);
+    target.appendChild(block);
+    list.scrollTop = preserveScroll ? previousScroll : list.scrollHeight;
   }
 
-  function groupsSignature(profile) {
-    return JSON.stringify((profile.groups || []).map(function (group) {
-      return [group.name, group.subject, group.description, group.memberCount, group.messagesShared === true];
-    }));
+  function setGroupUnread(groupId, unread, lastReadMessageId) {
+    var group = findGroup(groupId);
+    if (!group) return;
+    group.unreadCount = Math.max(0, Number(unread) || 0);
+    if (lastReadMessageId !== undefined) group.lastReadMessageId = lastReadMessageId;
   }
 
-  function messagesSignature(profile) {
-    return JSON.stringify((profile.groups || []).map(function (group) {
-      return [group.name, group.messagesShared === true ? (group.messages || []).map(function (message) {
-        return [message.author, message.body, message.timestamp];
-      }) : []];
-    }));
+  function markGroupRead(groupId) {
+    if (!pollToken || !groupId || readInFlightGroups[groupId]) return Promise.resolve();
+    var group = findGroup(groupId);
+    if (!group) return Promise.resolve();
+    var messages = group.messages || [];
+    var lastId = messages.length ? String(messages[messages.length - 1].id || "") : "";
+    if (group.lastReadMessageId === lastId && Number(group.unreadCount) === 0) return Promise.resolve();
+
+    readInFlightGroups[groupId] = true;
+    setGroupUnread(groupId, 0);
+    renderGroups(currentProfile);
+    lastGroupsSignature = groupsSignature(currentProfile);
+
+    pendingRead = pendingRead.then(function () {
+      return fetch("/api/public/profile/" + encodeURIComponent(pollToken) + "/read", {
+        method: "POST",
+        cache: "no-store",
+        credentials: "omit",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ groupId: groupId, messageId: lastId })
+      });
+    }).then(function (response) {
+      if (!response.ok) throw new Error("read request failed: " + response.status);
+      return response.json();
+    }).then(function (result) {
+      setGroupUnread(groupId, result.unreadCount, result.lastReadMessageId || "");
+      renderGroups(currentProfile);
+      lastGroupsSignature = groupsSignature(currentProfile);
+    }).catch(function () {
+      // Restore the server's read position on the next poll if the update failed.
+    }).then(function () {
+      delete readInFlightGroups[groupId];
+    });
+    return pendingRead;
   }
 
-  // New messages show up while the page is open, and messages received while it
-  // was closed appear as soon as it becomes visible again. They stay displayed
-  // until they are removed from the source group, never on a timer.
+  function openGroup(groupId) {
+    if (!groupId || !findGroup(groupId)) return;
+    activeGroupId = groupId;
+    renderGroups(currentProfile);
+    renderMessages(currentProfile, false);
+    lastGroupsSignature = groupsSignature(currentProfile);
+    lastMessagesSignature = messagesSignature(currentProfile);
+    markGroupRead(groupId);
+  }
+
+  // Polls every 3 seconds while visible so both the group list (unread badges)
+  // and the currently open chat stay fresh. Hidden tabs do not send requests.
   async function refreshPublicData() {
-    if (!pollToken || document.visibilityState !== "visible") return;
+    if (!pollToken || document.visibilityState !== "visible" || refreshInFlight) return;
+    refreshInFlight = true;
     try {
+      await pendingRead.catch(function () {});
       var response = await fetch("/api/public/profile/" + encodeURIComponent(pollToken), {
         cache: "no-store",
         credentials: "omit",
@@ -227,7 +320,11 @@
       if (!response.ok) return;
       var result = await response.json();
       var profile = result && result.profile;
-      if (!profile || typeof profile !== "object") return;
+      if (!profile || typeof profile !== "object" || !Array.isArray(profile.groups)) return;
+      currentProfile = profile;
+      if (activeGroupId && !profile.groups.some(function (group) { return group.id === activeGroupId; })) {
+        activeGroupId = "";
+      }
       var nextGroups = groupsSignature(profile);
       if (nextGroups !== lastGroupsSignature) {
         lastGroupsSignature = nextGroups;
@@ -236,20 +333,42 @@
       var nextMessages = messagesSignature(profile);
       if (nextMessages !== lastMessagesSignature) {
         lastMessagesSignature = nextMessages;
-        renderMessages(profile);
+        renderMessages(profile, true);
+      }
+      if (activeGroupId) {
+        var open = profile.groups.find(function (group) { return group.id === activeGroupId; });
+        var messages = open && open.messages ? open.messages : [];
+        var lastId = messages.length ? String(messages[messages.length - 1].id || "") : "";
+        if (lastId && lastId !== open.lastReadMessageId) markGroupRead(activeGroupId);
       }
     } catch (error) {
       // Keep the last rendered messages on screen if a refresh fails.
+    } finally {
+      refreshInFlight = false;
+    }
+  }
+
+  function stopPolling() {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
     }
   }
 
   function startPolling() {
-    if (pollTimer) return;
-    pollTimer = setInterval(refreshPublicData, 10000);
-    document.addEventListener("visibilitychange", function () {
-      if (document.visibilityState === "visible") refreshPublicData();
-    });
+    if (!pollTimer && document.visibilityState === "visible") {
+      pollTimer = setInterval(refreshPublicData, POLL_INTERVAL_MS);
+    }
   }
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible") {
+      startPolling();
+      refreshPublicData();
+    } else {
+      stopPolling();
+    }
+  });
 
   function showError() {
     var status = byId("pubStatus");
@@ -279,12 +398,13 @@
       if (!response.ok) throw new Error("public profile request failed: " + response.status);
       var result = await response.json();
       var profile = result && result.profile;
-      if (!profile || typeof profile !== "object") throw new Error("missing public profile payload");
+      if (!profile || typeof profile !== "object" || !Array.isArray(profile.groups)) throw new Error("missing public profile payload");
+      currentProfile = profile;
       renderHero(profile);
       renderTasks(profile);
       renderBadges(profile);
       renderGroups(profile);
-      renderMessages(profile);
+      renderMessages(profile, false);
       lastGroupsSignature = groupsSignature(profile);
       lastMessagesSignature = messagesSignature(profile);
       status.hidden = true;
