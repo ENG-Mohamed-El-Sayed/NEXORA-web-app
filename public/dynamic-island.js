@@ -499,30 +499,10 @@
   function rebuildItems(keepSelection) {
     var result = [];
     if (account) result.push({ type: "welcome", text: welcomeText() });
-    var prayerSlots = [];
-    if (prayerTimes && prayerTimes.times) {
-      for (var i = 0; i < PRAYER_ORDER.length; i++) {
-        var key = PRAYER_ORDER[i];
-        var value = prayerTimes.times[key];
-        if (/^\d{2}:\d{2}$/.test(String(value || ""))) {
-          prayerSlots.push({
-            type: "prayer",
-            prayerKey: key,
-            text: c.prayerNames[key] + " " + c.atTime + " " + displayTime(value),
-            reference: c.prayerTimesTitle
-          });
-        }
-      }
-    }
-    var prayerIndex = 0;
-    if (prayerSlots.length) result.push(prayerSlots[prayerIndex++]);
-    for (var j = 0; j < baseItems.length; j++) {
-      result.push(baseItems[j]);
-      if ((j + 1) % 3 === 0 && prayerIndex < prayerSlots.length) {
-        result.push(prayerSlots[prayerIndex++]);
-      }
-    }
-    while (prayerIndex < prayerSlots.length) result.push(prayerSlots[prayerIndex++]);
+    // Prayer times belong in the expanded prayer panel.  The collapsed island
+    // rotates only Quran, hadith, adhkar and istighfar content; a prayer takes
+    // over the island only when its two-minute reminder is due.
+    for (var i = 0; i < baseItems.length; i++) result.push(baseItems[i]);
     var previousText = keepSelection && items[activeIndex] ? items[activeIndex].text : "";
     items = result;
     if (!items.length) activeIndex = 0;
@@ -960,7 +940,9 @@
     new ResizeObserver(updatePillHeight).observe(pill);
   }
 
-  try { prayerNotifyEnabled = localStorage.getItem(PRAYER_NOTIFY_KEY) === "1"; } catch (error) {}
+  // New users receive the in-app two-minute reminder by default. They can turn
+  // it off from the prayer panel; an existing explicit "0" remains respected.
+  try { prayerNotifyEnabled = localStorage.getItem(PRAYER_NOTIFY_KEY) !== "0"; } catch (error) { prayerNotifyEnabled = true; }
   alarms = readAlarms();
   applyCopy();
   scanMissed(Date.now());

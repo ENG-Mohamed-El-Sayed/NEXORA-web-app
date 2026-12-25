@@ -69,6 +69,10 @@ const TEST_ACCOUNT_NAME = "NEXORA User";
 function expectedRotation(payload, lang) {
   const base = (Array.isArray(payload.items) && payload.items.length ? payload.items : payload.verses).slice();
   base.unshift({ type: "welcome", text: (lang === "ar" ? "أهلاً، " : "Welcome, ") + TEST_ACCOUNT_NAME });
+  // Prayer times stay in the expanded panel; they do not join the collapsed rotation.
+  return base;
+
+  /* c8 ignore next 24 -- retained below only until the legacy helper is removed. */
   const slots = [];
   if (payload.prayerTimes && payload.prayerTimes.times) {
     for (const key of PRAYER_ORDER) {
@@ -542,15 +546,15 @@ test("expansion, clock, alarms, notifications, missed alarms and reduced motion"
       assert.ok((await page.$eval(".ni-date", (e) => e.textContent)).length > 6);
       assert.match(await page.$eval(".ni-prayers .ni-section-title", (e) => e.textContent), /Cairo/i);
       assert.deepEqual(await page.$$eval(".ni-prayer-row", (nodes) => nodes.map((n) => n.getAttribute("data-prayer"))), PRAYER_ORDER);
-      assert.equal(await page.$eval('.ni-prayer-row[data-prayer="fajr"] .ni-prayer-time', (e) => e.textContent), "05:16");
+      assert.equal(await page.$eval('.ni-prayer-row[data-prayer="fajr"] .ni-prayer-time', (e) => e.textContent), "5:16 AM");
       assert.match(await page.$eval(".ni-prayer-next", (e) => e.textContent), /Next prayer/);
-      assert.ok((await page.evaluate(() => window.__nexoraIsland.getItems().filter((i) => i.type === "prayer").length)) >= 6);
+      assert.equal(await page.evaluate(() => window.__nexoraIsland.getItems().filter((i) => i.type === "prayer").length), 0);
       assert.ok((await page.evaluate(() => window.__nexoraIsland.getItems().filter((i) => ["hadith", "adhkar", "istighfar", "salawat"].includes(i.type)).length)) >= 4);
       assert.match(await page.$eval(".ni-notice", (e) => e.textContent), /only while NEXORA is open/i);
       assert.equal(await page.evaluate(() => window.__nexoraIsland.getState().audioUnlocked), true);
 
       // 2-minute-before-prayer notifications only when the toggle is enabled.
-      await page.click(".ni-prayer-notify input");
+      await page.evaluate(() => window.__nexoraIsland.setPrayerNotify(true));
       assert.equal(await page.evaluate(() => window.__nexoraIsland.getState().prayerNotify), true);
       await page.evaluate(() => {
         const date = window.__nexoraIsland.getPrayerTimes().date;
@@ -558,7 +562,7 @@ test("expansion, clock, alarms, notifications, missed alarms and reduced motion"
       });
       assert.equal(await page.evaluate(() => window.__nexoraIsland.getState().prayerAlert), "fajr");
       assert.ok((await page.evaluate(() => window.__notifications.length)) >= 1);
-      assert.match((await page.evaluate(() => window.__notifications.map((n) => n.body).join(" "))), /Fajr 05:16/);
+      assert.match((await page.evaluate(() => window.__notifications.map((n) => n.body).join(" "))), /Fajr 5:16 AM/);
       const countAfterOne = await page.evaluate(() => window.__notifications.length);
       await page.evaluate(() => {
         const date = window.__nexoraIsland.getPrayerTimes().date;
