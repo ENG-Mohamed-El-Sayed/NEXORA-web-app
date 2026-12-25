@@ -73,12 +73,21 @@ function expectedRotation(payload, lang) {
   if (payload.prayerTimes && payload.prayerTimes.times) {
     for (const key of PRAYER_ORDER) {
       const value = payload.prayerTimes.times[key];
-      if (value) slots.push({ type: "prayer", text: PRAYER_NAMES[lang][key] + " " + value });
+      if (value) {
+        const [h, m] = value.split(":").map(Number);
+        const suffix = h >= 12 ? (lang === "ar" ? "م" : "PM") : (lang === "ar" ? "ص" : "AM");
+        const hour12 = h % 12 || 12;
+        const shown = lang === "ar"
+          ? `${new Intl.NumberFormat("ar-EG").format(hour12)}:${new Intl.NumberFormat("ar-EG").format(m)} ${suffix}`
+          : `${hour12}:${String(m).padStart(2, "0")} ${suffix}`;
+        slots.push({ type: "prayer", text: `${PRAYER_NAMES[lang][key]} ${lang === "ar" ? "الساعة" : "at"} ${shown}` });
+      }
     }
   }
   const welcome = base.shift();
   const items = [welcome];
   let slotIndex = 0;
+  if (slots.length) items.push(slots[slotIndex++]);
   for (let i = 0; i < base.length; i++) {
     items.push(base[i]);
     if ((i + 1) % 3 === 0 && slotIndex < slots.length) items.push(slots[slotIndex++]);

@@ -643,7 +643,11 @@ function saveAccountNow() {
     body: JSON.stringify(accountPayload())
   }).catch((error) => {
     console.error(error);
-    localStorage.setItem("nexora_pending_account_save", JSON.stringify(accountPayload()));
+    try {
+      localStorage.setItem("nexora_pending_account_save", JSON.stringify(accountPayload()));
+    } catch (quotaError) {
+      console.warn("Could not queue account save locally:", quotaError.message);
+    }
   });
 }
 
@@ -2879,7 +2883,11 @@ async function loadSharedHub() {
   if (!state.authenticated) return;
   const result = await apiRequest("/api/hub", { headers: { Authorization: `Bearer ${state.authToken}` } });
   hub = normalizeHub({ ...hub, ...(result.hub || {}) });
-  localStorage.setItem(HUB_KEY, JSON.stringify(hub));
+  try {
+    localStorage.setItem(HUB_KEY, JSON.stringify(hub));
+  } catch (quotaError) {
+    console.warn("Could not cache hub locally:", quotaError.message);
+  }
 }
 
 function saveSharedHub() {
@@ -2892,12 +2900,20 @@ function saveSharedHub() {
   }).then((result) => {
     hub = normalizeHub({ ...hub, ...(result.hub || {}) });
     hubDeleted = Object.fromEntries(HUB_SHARED_KEYS.map((key) => [key, []]));
-    localStorage.setItem(HUB_KEY, JSON.stringify(hub));
+    try {
+      localStorage.setItem(HUB_KEY, JSON.stringify(hub));
+    } catch (quotaError) {
+      console.warn("Could not cache hub locally:", quotaError.message);
+    }
   });
 }
 
 function saveHub() {
-  localStorage.setItem(HUB_KEY, JSON.stringify(hub));
+  try {
+    localStorage.setItem(HUB_KEY, JSON.stringify(hub));
+  } catch (quotaError) {
+    console.warn("Could not cache hub locally:", quotaError.message);
+  }
   saveSharedHub().catch(console.error);
   saveAccount();
   renderPointTotals();
@@ -2990,7 +3006,8 @@ function hubIsOwnMessage(message) {
 
 function hubSafeAudio(value) {
   const source = String(value || "");
-  return /^data:audio\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+$/i.test(source) ? source : "";
+  // MediaRecorder data URLs include MIME parameters such as audio/webm;codecs=opus.
+  return /^data:audio\/[a-z0-9.+-]+(?:;[a-z0-9._-]+=[a-z0-9._-]+)*;base64,[A-Za-z0-9+/=\s]+$/i.test(source) ? source : "";
 }
 
 function hubDurationLabel(seconds) {
@@ -3171,7 +3188,10 @@ function persistHubVoiceRecording(groupId, durationMs, recorder, discard) {
   const reader = new FileReader();
   reader.onload = () => {
     const audio = String(reader.result || "");
-    if (!hubSafeAudio(audio)) return;
+    if (!hubSafeAudio(audio)) {
+      hubToast(t("voiceError"));
+      return;
+    }
     hubVoicePending = { groupId, audio, duration: Math.max(1, Math.round(durationMs / 1000)) };
     renderHubApp();
   };

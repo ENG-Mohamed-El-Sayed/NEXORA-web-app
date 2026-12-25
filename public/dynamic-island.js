@@ -35,6 +35,7 @@
       attribution: "Quran text from",
       prayerTimesTitle: "Prayer times · Cairo",
       nextPrayer: "Next prayer",
+      atTime: "at",
       inTime: "in",
       hour: "h",
       minute: "m",
@@ -75,6 +76,7 @@
       attribution: "نص القرآن من",
       prayerTimesTitle: "مواعيد الصلاة · القاهرة",
       nextPrayer: "الصلاة القادمة",
+      atTime: "الساعة",
       inTime: "بعد",
       hour: "س",
       minute: "د",
@@ -124,6 +126,19 @@
   }
 
   function pad(n) { return String(n).padStart(2, "0"); }
+  function displayTime(value) {
+    var match = /^(\d{1,2}):(\d{2})$/.exec(String(value || ""));
+    if (!match) return String(value || "");
+    var hours = Number(match[1]);
+    var minutes = match[2];
+    var suffix = hours >= 12 ? (lang === "ar" ? "م" : "PM") : (lang === "ar" ? "ص" : "AM");
+    var hour12 = hours % 12 || 12;
+    if (lang === "ar") {
+      var nf = new Intl.NumberFormat("ar-EG");
+      return nf.format(hour12) + ":" + nf.format(Number(minutes)) + " " + suffix;
+    }
+    return hour12 + ":" + minutes + " " + suffix;
+  }
   function dateKey(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
   function minuteKey(d) { return dateKey(d) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes()); }
   function clean(node) { while (node.firstChild) node.removeChild(node.firstChild); }
@@ -363,7 +378,7 @@
     if (prayerAlert && Date.now() < prayerAlert.until) {
       return {
         kind: "prayer",
-        text: c.prayerAlertTitle + ": " + prayerAlert.name + " " + prayerAlert.time + " · " + c.inTime + " 2 " + c.minute,
+        text: c.prayerAlertTitle + ": " + prayerAlert.name + " " + displayTime(prayerAlert.time) + " · " + c.inTime + " 2 " + c.minute,
         label: c.prayerAlertTitle
       };
     }
@@ -462,7 +477,7 @@
       var countdown = [];
       if (hours) countdown.push(hours + " " + c.hour);
       if (minutes || !hours) countdown.push(minutes + " " + c.minute);
-      prayerNext.textContent = c.nextPrayer + ": " + c.prayerNames[next.key] + " " + next.time + " · " +
+      prayerNext.textContent = c.nextPrayer + ": " + c.prayerNames[next.key] + " " + displayTime(next.time) + " · " +
         c.inTime + " " + countdown.join(" ");
     } else {
       prayerNext.textContent = "";
@@ -475,7 +490,7 @@
       row.setAttribute("data-prayer", key);
       if (next && next.key === key) row.setAttribute("data-active", "true");
       row.appendChild(el("span", "ni-prayer-name", c.prayerNames[key]));
-      row.appendChild(el("strong", "ni-prayer-time", value));
+      row.appendChild(el("strong", "ni-prayer-time", displayTime(value)));
       prayerList.appendChild(row);
     });
     prayerNotifyInput.checked = prayerNotifyEnabled;
@@ -493,13 +508,14 @@
           prayerSlots.push({
             type: "prayer",
             prayerKey: key,
-            text: c.prayerNames[key] + " " + value,
+            text: c.prayerNames[key] + " " + c.atTime + " " + displayTime(value),
             reference: c.prayerTimesTitle
           });
         }
       }
     }
     var prayerIndex = 0;
+    if (prayerSlots.length) result.push(prayerSlots[prayerIndex++]);
     for (var j = 0; j < baseItems.length; j++) {
       result.push(baseItems[j]);
       if ((j + 1) % 3 === 0 && prayerIndex < prayerSlots.length) {
@@ -563,7 +579,7 @@
       var row = el("div", "ni-alarm-row");
       var info = el("div", "ni-alarm-info");
       info.appendChild(el("strong", "ni-alarm-name", alarm.name));
-      info.appendChild(el("span", "ni-alarm-time", alarm.time + (alarm.repeat ? " · " + c.repeat : "")));
+      info.appendChild(el("span", "ni-alarm-time", displayTime(alarm.time) + (alarm.repeat ? " · " + c.repeat : "")));
       var del = el("button", "ni-alarm-delete", "×");
       del.type = "button";
       del.setAttribute("aria-label", c.deleteAlarm + ": " + alarm.name);
@@ -598,8 +614,8 @@
 
   function updateClock() {
     var now = new Date();
-    timeEl.textContent = new Intl.DateTimeFormat(lang === "ar" ? "ar-EG" : "en-GB", {
-      hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
+    timeEl.textContent = new Intl.DateTimeFormat(lang === "ar" ? "ar-EG" : "en-US", {
+      hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true
     }).format(now);
     dateEl.textContent = new Intl.DateTimeFormat(lang === "ar" ? "ar-EG-u-ca-gregory" : "en-GB-u-ca-gregory", {
       weekday: "long", year: "numeric", month: "long", day: "numeric"
@@ -702,7 +718,7 @@
       fired[date].push(key);
       try { localStorage.setItem(PRAYER_FIRED_KEY, JSON.stringify(fired)); } catch (error) {}
       prayerAlert = { key: key, name: c.prayerNames[key], time: value, until: Date.now() + 120000 };
-      var body = c.prayerAlertTitle + ": " + prayerAlert.name + " " + value + " · " + c.inTime + " 2 " + c.minute;
+      var body = c.prayerAlertTitle + ": " + prayerAlert.name + " " + displayTime(value) + " · " + c.inTime + " 2 " + c.minute;
       renderPill();
       renderFiredBanner();
       playChime();

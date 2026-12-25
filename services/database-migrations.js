@@ -228,6 +228,31 @@ async function ensureDynamicIslandKindEnum(pool, logger = console) {
   }
 }
 
+async function ensureHubJsonColumns(pool, logger = console) {
+  // Group voice messages are stored as base64 data URLs inside shared_hub JSON.
+  // TEXT (64 KB) silently rejects them, so widen JSON columns to LONGTEXT.
+  const [rows] = await pool.query(
+    `SELECT table_name, column_name, data_type, is_nullable FROM information_schema.columns
+     WHERE table_schema = DATABASE()
+       AND ((table_name = 'app_state' AND column_name = 'state_value')
+         OR (table_name = 'accounts' AND column_name = 'account_data'))`
+  );
+  const updated = [];
+  for (const row of rows) {
+    if (!["varchar", "text", "mediumtext"].includes(String(row.data_type).toLowerCase())) continue;
+    const table = row.table_name === "app_state" ? "app_state" : "accounts";
+    const column = row.column_name;
+    const nullable = String(row.is_nullable).toUpperCase() === "YES" ? "NULL" : "NOT NULL";
+    try {
+      await pool.query(`ALTER TABLE \`${table}\` MODIFY COLUMN \`${column}\` LONGTEXT ${nullable}`);
+      updated.push(`${table}.${column}`);
+    } catch (error) {
+      logger.warn(`Skipped widening ${table}.${column}:`, error.message);
+    }
+  }
+  return { updated };
+}
+
 async function runDatabaseMigrations(pool, logger = console) {
   const [tables] = await pool.query("SHOW TABLES LIKE 'accounts'");
   if (!tables.length) {
@@ -244,13 +269,14 @@ async function runDatabaseMigrations(pool, logger = console) {
   }
 
   const kindEnum = await ensureDynamicIslandKindEnum(pool, logger);
+  const hubJsonColumns = await ensureHubJsonColumns(pool, logger);
   const emailIndex = await ensureUniqueEmailIndex(pool, logger);
   const publicTokenIndex = await ensurePublicTokenIndex(pool, logger);
-  return { emailIndex, publicTokenIndex, kindEnum };
+  return { emailIndex, publicTokenIndex, kindEnum, hubJsonColumns };
 }
 
 function newChallengeId() {
   return crypto.randomUUID();
 }
 
-module.exports = { runDatabaseMigrations, ensureUniqueEmailIndex, ensurePublicTokenIndex, newChallengeId };
+module.exports = { runDatabaseMigrations, ensureUniqueEmailIndex, ensurePublicTokenIndex, ensureHubJsonColumns, newChallengeId };
