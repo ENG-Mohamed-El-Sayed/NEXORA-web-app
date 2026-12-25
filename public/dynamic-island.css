@@ -25,6 +25,8 @@
   text-align: start;
 }
 
+.ni-root[data-visible="false"] { display: none; }
+
 .ni-pill {
   display: inline-flex;
   align-items: center;
@@ -101,6 +103,7 @@
   overflow-wrap: anywhere;
 }
 
+.ni-reference:empty { display: none; }
 .ni-reference {
   display: block;
   color: var(--muted);
@@ -286,6 +289,20 @@
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
+.ni-prayer-notify {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  color: var(--text);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 1.4;
+}
+
+.ni-prayer-notify input { accent-color: var(--accent); flex: 0 0 auto; width: 16px; height: 16px; }
 .ni-prayer-name { color: var(--muted); font-weight: 700; }
 .ni-prayer-row[data-active="true"] .ni-prayer-name { color: var(--text); }
 .ni-prayer-time { font-size: 0.88rem; font-weight: 900; font-variant-numeric: tabular-nums; }

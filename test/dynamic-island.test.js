@@ -9,8 +9,40 @@ const express = require("express");
 const puppeteer = require("puppeteer-core");
 
 const ROOT = path.join(__dirname, "..");
-const { seedDynamicIsland, loadDynamicIsland, readSeedData, buildRows } = require(path.join(ROOT, "services", "dynamic-island-store"));
+const { seedDynamicIsland, loadDynamicIsland, readSeedData, buildRows, ONLINE_SOURCE } = require(path.join(ROOT, "services", "dynamic-island-store"));
 const { getCairoPrayerTimes } = require(path.join(ROOT, "services", "prayer-times-store"));
+const { syncOnlineContent } = require(path.join(ROOT, "services", "island-online-content-store"));
+
+// Verbatim samples from UmmahAPI (ummahapi.com), used as the offline test fixture.
+const UMMAH_DUAS_FIXTURE = {
+  success: true,
+  service: "duas",
+  data: {
+    categories: [],
+    duas: [
+      { id: 51, category: "evening", title: "Istighfar", arabic: "أَسْتَغْفِرُ اللَّهَ وَأَتُوبُ إِلَيْهِ", reference: "Sahih Al-Bukhari 8:319, Sahih Muslim 4:2075", source: "Sahih al-Bukhari 6307" },
+      { id: 96, category: "dhikr", title: "Salawat", arabic: "اللَّهُمَّ صَلِّ عَلَى مُحَمَّدٍ وَعَلَى آلِ مُحَمَّدٍ", reference: "Sahih Muslim 1:408", source: "At-Tirmidhi 2:354" },
+      { id: 46, category: "morning", title: "Morning Adhkar", arabic: "سُبْحَانَ اللَّهِ وَبِحَمْدِهِ", reference: "Sahih Al-Bukhari 8:412, Sahih Muslim 4:2071", source: "Sahih al-Bukhari" }
+    ]
+  }
+};
+const UMMAH_HADITH_FIXTURE = {
+  success: true,
+  service: "hadith",
+  data: {
+    hadiths: [
+      { id: "dehlawi-3", collection: "dehlawi", collection_name: "Shah Waliullah's 40 Hadith", hadithnumber: 3, arabic: "الْمُسْلِمُ مِرْآةُ الْمُسْلِمِ", english: "A Muslim is a mirror of the Muslim" }
+    ]
+  }
+};
+
+function fakeUmmahFetch() {
+  return async (url) => ({
+    ok: true,
+    status: 200,
+    json: async () => String(url).includes("/hadith/") ? UMMAH_HADITH_FIXTURE : UMMAH_DUAS_FIXTURE
+  });
+}
 
 const PRAYER_FIXTURE = {
   code: 200,
@@ -32,8 +64,11 @@ function fakeAladhanFetch() {
   return async () => ({ ok: true, status: 200, json: async () => PRAYER_FIXTURE });
 }
 
+const TEST_ACCOUNT_NAME = "NEXORA User";
+
 function expectedRotation(payload, lang) {
-  const base = Array.isArray(payload.items) && payload.items.length ? payload.items : payload.verses;
+  const base = (Array.isArray(payload.items) && payload.items.length ? payload.items : payload.verses).slice();
+  base.unshift({ type: "welcome", text: (lang === "ar" ? "أهلاً، " : "Welcome, ") + TEST_ACCOUNT_NAME });
   const slots = [];
   if (payload.prayerTimes && payload.prayerTimes.times) {
     for (const key of PRAYER_ORDER) {
@@ -41,7 +76,8 @@ function expectedRotation(payload, lang) {
       if (value) slots.push({ type: "prayer", text: PRAYER_NAMES[lang][key] + " " + value });
     }
   }
-  const items = [];
+  const welcome = base.shift();
+  const items = [welcome];
   let slotIndex = 0;
   for (let i = 0; i < base.length; i++) {
     items.push(base[i]);
@@ -95,6 +131,7 @@ async function withServer(fn) {
   const app = express();
   const dbPool = memoryPool();
   await seedDynamicIsland(dbPool, readSeedData(), { log() {} });
+  await syncOnlineContent(dbPool, { fetchImpl: fakeUmmahFetch(), logger: { log() {}, warn() {} } });
   app.get("/api/dynamic-island/reminders", async (_req, res) => {
     const payload = await loadDynamicIsland(dbPool);
     payload.prayerTimes = await getCairoPrayerTimes(dbPool, { fetchImpl: fakeAladhanFetch(), logger: { warn() {} } });
@@ -185,8 +222,21 @@ function memoryPool() {
       reminders.set(seed_key, { seed_key, kind, sort_order, surah, ayah, surah_name_ar, surah_name_en, text, en_text, reference, source, active: 1 });
       return [{ affectedRows: 1 }];
     }
+    if (s.startsWith("DELETE FROM dynamic_island_reminders WHERE source = ? AND seed_key NOT IN")) {
+      const source = params[0];
+      const keys = params.slice(1);
+      for (const key of [...reminders.keys()]) {
+        if (reminders.get(key).source === source && !keys.includes(key)) reminders.delete(key);
+      }
+      return [{ affectedRows: 0 }];
+    }
     if (s.startsWith("DELETE FROM dynamic_island_reminders WHERE seed_key NOT IN")) {
-      for (const key of [...reminders.keys()]) if (!params.includes(key)) reminders.delete(key);
+      const keys = params.slice(0, -1);
+      const keepSource = params[params.length - 1];
+      for (const key of [...reminders.keys()]) {
+        const row = reminders.get(key);
+        if (!keys.includes(key) && !(row.kind !== "verse" && row.source === keepSource)) reminders.delete(key);
+      }
       return [{ affectedRows: 0 }];
     }
     if (s.startsWith("DELETE FROM dynamic_island_reminders")) {
@@ -194,7 +244,8 @@ function memoryPool() {
       return [{ affectedRows: 0 }];
     }
     if (s.startsWith("INSERT INTO dynamic_island_meta")) {
-      meta.set(params[0], params[1]);
+      if (s.includes("'online_content'")) meta.set("online_content", params[0]);
+      else meta.set(params[0], params[1]);
       return [{ affectedRows: 1 }];
     }
     if (s.startsWith("SELECT kind, surah, ayah")) {
@@ -283,7 +334,8 @@ test("every collapsed item fits fully inside the pill (no cut, truncation, or el
                   await page.evaluateOnNewDocument((l) => localStorage.setItem("nexora_lang", l), lang);
                   await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: theme }]);
                   await page.goto(`${base}/${pageFile}`, { waitUntil: "networkidle0" });
-                  await page.waitForFunction(() => window.__nexoraIsland && window.__nexoraIsland.getItems().length > 0);
+                  await page.waitForFunction(() => window.__nexoraIsland && window.__nexoraIsland.getItems().length > 0 && window.__nexoraIsland.getPrayerTimes());
+                  await page.evaluate((name) => window.__nexoraIsland.setAccount({ accountId: "tester", displayName: name }), TEST_ACCOUNT_NAME);
                   await page.evaluate(() => document.fonts.ready);
 
                   const failures = await page.evaluate((spec) => {
@@ -392,10 +444,15 @@ test("server auto-seeds MySQL on startup and serves Dynamic Island from MySQL", 
   process.env.PUBLIC_TOKEN_SECRET = "test-public-secret-long-enough-123456";
   const originalFetch = globalThis.fetch;
   let apiCalls = 0;
+  const fakeUmmah = fakeUmmahFetch();
   globalThis.fetch = async (url, options) => {
-    if (!String(url).startsWith("https://api.aladhan.com/")) return originalFetch(url, options);
-    apiCalls++;
-    return { ok: true, status: 200, json: async () => PRAYER_FIXTURE };
+    const target = String(url);
+    if (target.startsWith("https://ummahapi.com/")) return fakeUmmah(target, options);
+    if (target.startsWith("https://api.aladhan.com/")) {
+      apiCalls++;
+      return { ok: true, status: 200, json: async () => PRAYER_FIXTURE };
+    }
+    return originalFetch(url, options);
   };
   try {
     const app = require(path.join(ROOT, "server.js"));
@@ -406,8 +463,11 @@ test("server auto-seeds MySQL on startup and serves Dynamic Island from MySQL", 
       const response = await fetch(`http://127.0.0.1:${server.address().port}/api/dynamic-island/reminders`);
       assert.equal(response.status, 200);
       const body = await response.json();
-      assert.equal(dbPool.reminders.size, 30, "database initialized and auto-seeded the Dynamic Island table");
+      assert.equal(dbPool.reminders.size, 34, "database initialized and auto-seeded verses + online content");
       assert.equal(body.verses.length, 30);
+      assert.equal(body.adhkar.length, 4, "online hadith/adhkar/istighfar/salawat loaded from MySQL");
+      assert.deepEqual(body.adhkar.map((a) => a.category).sort(), ["adhkar", "hadith", "istighfar", "salawat"]);
+      assert.match(body.attribution.onlineContent, /ummahapi\.com/);
       assert.deepEqual(body.verses, readSeedData().verses, "API returns exact Tanzil text loaded from MySQL");
       assert.match(body.attribution.quranText, /tanzil\.net/);
       assert.equal(body.prayerTimes.city, "Cairo");
@@ -457,6 +517,15 @@ test("expansion, clock, alarms, notifications, missed alarms and reduced motion"
 
       assert.equal(await page.evaluate(() => window.__nexoraIsland.ROTATE_MS), 8000);
       assert.ok(["0.001ms", "1e-06s"].includes(await page.evaluate(() => getComputedStyle(document.querySelector(".ni-pill")).transitionDuration)), "reduced motion disables transitions");
+      assert.equal(await page.evaluate(() => window.__nexoraIsland.getState().visible), false, "island hidden before login");
+      assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById("nexora-island")).display), "none");
+
+      await page.evaluate((name) => window.__nexoraIsland.setAccount({ accountId: "tester", displayName: name }), TEST_ACCOUNT_NAME);
+      assert.equal(await page.evaluate(() => window.__nexoraIsland.getState().visible), true, "island appears after login");
+      assert.match(await page.$eval(".ni-pill-text", (e) => e.textContent), /Welcome, NEXORA User/);
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent("nexora:account", { detail: null })));
+      assert.equal(await page.evaluate(() => window.__nexoraIsland.getState().visible), false, "island hides after logout");
+      await page.evaluate((name) => window.__nexoraIsland.setAccount({ accountId: "tester", displayName: name }), TEST_ACCOUNT_NAME);
 
       await page.click(".ni-pill");
       assert.equal(await page.evaluate(() => window.__nexoraIsland.getState().expanded), true);
@@ -467,8 +536,26 @@ test("expansion, clock, alarms, notifications, missed alarms and reduced motion"
       assert.equal(await page.$eval('.ni-prayer-row[data-prayer="fajr"] .ni-prayer-time', (e) => e.textContent), "05:16");
       assert.match(await page.$eval(".ni-prayer-next", (e) => e.textContent), /Next prayer/);
       assert.ok((await page.evaluate(() => window.__nexoraIsland.getItems().filter((i) => i.type === "prayer").length)) >= 6);
+      assert.ok((await page.evaluate(() => window.__nexoraIsland.getItems().filter((i) => ["hadith", "adhkar", "istighfar", "salawat"].includes(i.type)).length)) >= 4);
       assert.match(await page.$eval(".ni-notice", (e) => e.textContent), /only while NEXORA is open/i);
       assert.equal(await page.evaluate(() => window.__nexoraIsland.getState().audioUnlocked), true);
+
+      // 2-minute-before-prayer notifications only when the toggle is enabled.
+      await page.click(".ni-prayer-notify input");
+      assert.equal(await page.evaluate(() => window.__nexoraIsland.getState().prayerNotify), true);
+      await page.evaluate(() => {
+        const date = window.__nexoraIsland.getPrayerTimes().date;
+        window.__nexoraIsland.checkPrayerAlerts(new Date(`${date}T05:15:00+02:00`));
+      });
+      assert.equal(await page.evaluate(() => window.__nexoraIsland.getState().prayerAlert), "fajr");
+      assert.ok((await page.evaluate(() => window.__notifications.length)) >= 1);
+      assert.match((await page.evaluate(() => window.__notifications.map((n) => n.body).join(" "))), /Fajr 05:16/);
+      const countAfterOne = await page.evaluate(() => window.__notifications.length);
+      await page.evaluate(() => {
+        const date = window.__nexoraIsland.getPrayerTimes().date;
+        window.__nexoraIsland.checkPrayerAlerts(new Date(`${date}T05:15:00+02:00`));
+      });
+      assert.equal(await page.evaluate(() => window.__notifications.length), countAfterOne, "one alert per prayer per day");
 
       const alarmName = "Study Physics";
       const now = new Date(Date.now() + 90_000);
@@ -494,7 +581,7 @@ test("expansion, clock, alarms, notifications, missed alarms and reduced motion"
       assert.equal(state.fired, true);
       assert.equal(state.activeAlarm, alarmName);
       assert.equal(await page.$eval(".ni-pill-text", (e) => e.textContent.includes("Study Physics")), true);
-      assert.deepEqual(await page.evaluate(() => window.__notifications.map((n) => n.body)), [alarmName]);
+      assert.ok((await page.evaluate(() => window.__notifications.map((n) => n.body))).includes(alarmName));
 
       await page.click(".ni-fired-banner .ni-alarm-delete");
       assert.equal(await page.evaluate(() => window.__nexoraIsland.getState().fired), false);

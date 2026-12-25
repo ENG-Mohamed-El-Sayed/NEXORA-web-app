@@ -88,7 +88,7 @@ const CREATE_TABLE_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS dynamic_island_reminders (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     seed_key CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-    kind ENUM('verse', 'adhkar', 'salawat', 'hadith', 'reminder') NOT NULL,
+    kind ENUM('verse', 'adhkar', 'salawat', 'hadith', 'reminder', 'istighfar') NOT NULL,
     sort_order INT UNSIGNED NOT NULL DEFAULT 0,
     surah SMALLINT UNSIGNED NULL,
     ayah SMALLINT UNSIGNED NULL,
@@ -215,11 +215,11 @@ async function ensureDynamicIslandKindEnum(pool, logger = console) {
      LIMIT 1`
   );
   const columnType = String(rows[0]?.COLUMN_TYPE || "");
-  if (!columnType || columnType.includes("'hadith'")) return { updated: false };
+  if (!columnType || columnType.includes("'istighfar'")) return { updated: false };
   try {
     await pool.query(
       `ALTER TABLE dynamic_island_reminders
-       MODIFY COLUMN kind ENUM('verse', 'adhkar', 'salawat', 'hadith', 'reminder') NOT NULL`
+       MODIFY COLUMN kind ENUM('verse', 'adhkar', 'salawat', 'hadith', 'reminder', 'istighfar') NOT NULL`
     );
     return { updated: true };
   } catch (error) {

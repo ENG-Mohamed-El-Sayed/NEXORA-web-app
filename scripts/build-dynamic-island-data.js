@@ -21,7 +21,7 @@ const OUTPUT = path.join(ROOT, "public", "dynamic-island-data.json");
 const MAX_LETTERS = 42;
 const MAX_RAW_CHARS = 80;
 const DIACRITICS = /[\u0610-\u061A\u0640\u064B-\u065F\u0670\u06D6-\u06ED]/g;
-const CATEGORIES = ["adhkar", "hadith", "salawat", "reminders"];
+const CATEGORIES = ["adhkar", "hadith", "salawat", "reminders", "istighfar"];
 
 function readText(file) {
   return fs.readFileSync(file, "utf8");
@@ -179,7 +179,8 @@ function main() {
       quranText: "Tanzil Quran Text (Uthmani, Version 1.1), Copyright (C) 2007-2026 Tanzil Project, CC BY 3.0 — https://tanzil.net",
       quranMetadata: "Tanzil Quran Metadata — https://tanzil.net",
       font: "Amiri Quran by The Amiri Project Authors, SIL Open Font License — https://github.com/aliftype/amiri",
-      prayerTimes: "Aladhan Prayer Times API — Egyptian General Authority of Survey (method 5) — https://aladhan.com/prayer-times-api"
+      prayerTimes: "Aladhan Prayer Times API — Egyptian General Authority of Survey (method 5) — https://aladhan.com/prayer-times-api",
+      onlineContent: "Hadith, adhkar and istighfar text from UmmahAPI (ummahapi.com), copied verbatim with source references"
     },
     verses,
     adhkar,

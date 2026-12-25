@@ -4,8 +4,11 @@
   var ROTATE_MS = 8000;
   var ALARMS_KEY = "nexora_dynamic_island_alarms_v1";
   var LAST_SEEN_KEY = "nexora_dynamic_island_last_seen_v1";
+  var PRAYER_NOTIFY_KEY = "nexora_dynamic_island_prayer_notify_v1";
+  var PRAYER_FIRED_KEY = "nexora_dynamic_island_prayer_fired_v1";
   var PRAYER_ORDER = ["fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha"];
-  var CATEGORY_KEYS = ["adhkar", "hadith", "salawat", "reminder", "prayer"];
+  var PRAYER_ALERT_ORDER = ["fajr", "dhuhr", "asr", "maghrib", "isha"];
+  var CATEGORY_KEYS = ["adhkar", "hadith", "salawat", "reminder", "istighfar"];
 
   var COPY = {
     en: {
@@ -36,9 +39,12 @@
       hour: "h",
       minute: "m",
       prayerStale: "Last available Cairo prayer times",
+      prayerNotify: "Alert me 2 minutes before each prayer",
+      prayerAlertTitle: "Prayer reminder",
+      noticeBlocked: "Browser notifications are blocked; in-app alerts still appear.",
       categories: {
         adhkar: "Reminder", hadith: "Hadith", salawat: "Salawat",
-        reminder: "Reminder", prayer: "Prayer times"
+        reminder: "Reminder", istighfar: "Istighfar", prayer: "Prayer times", welcome: "Welcome"
       },
       prayerNames: {
         fajr: "Fajr", sunrise: "Sunrise", dhuhr: "Dhuhr",
@@ -73,9 +79,12 @@
       hour: "س",
       minute: "د",
       prayerStale: "آخر مواعيد متاحة للقاهرة",
+      prayerNotify: "نبّهني قبل كل صلاة بدقيقتين",
+      prayerAlertTitle: "تذكير الصلاة",
+      noticeBlocked: "إشعارات المتصفح ممنوعة، بس التنبيه جوه نكسورا هيظهر.",
       categories: {
         adhkar: "ذكر", hadith: "حديث", salawat: "صلاة على النبي",
-        reminder: "تذكير", prayer: "مواعيد الصلاة"
+        reminder: "تذكير", istighfar: "استغفار", prayer: "مواعيد الصلاة", welcome: "أهلاً بك"
       },
       prayerNames: {
         fajr: "الفجر", sunrise: "الشروق", dhuhr: "الظهر",
@@ -84,12 +93,15 @@
     }
   };
 
+  var account = null;
   var items = [];
   var baseItems = [];
   var prayerTimes = null;
   var alarms = [];
   var activeIndex = 0;
   var activeAlarm = null;
+  var prayerAlert = null;
+  var prayerNotifyEnabled = false;
   var firedUntil = 0;
   var firedKeys = {};
   var audioCtx = null;
@@ -100,6 +112,7 @@
   var c = COPY.en;
   var root, pill, pillText, dot, panel, scroll, timeEl, dateEl, closeBtn, firedBanner, firedName, firedTag, firedDismiss;
   var reminderMeta, reminderText, prayerWrap, prayerTitle, prayerNext, prayerList, form, nameInput, timeInput, repeatInput, submitBtn, notifyBtn, notice, alarmsList, attribution;
+  var prayerNotifyLabel, prayerNotifyInput, prayerNotifyBox;
   var fadeTimer = null;
   var reducedQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
 
@@ -126,6 +139,7 @@
   function buildDom() {
     root = el("div", "ni-root");
     root.id = "nexora-island";
+    root.setAttribute("data-visible", "false");
     root.setAttribute("data-expanded", "false");
     root.setAttribute("data-fired", "false");
 
@@ -182,9 +196,16 @@
     prayerTitle = el("h3", "ni-section-title");
     prayerNext = el("p", "ni-prayer-next");
     prayerList = el("div", "ni-prayer-list");
+    prayerNotifyBox = el("label", "ni-prayer-notify");
+    prayerNotifyInput = el("input");
+    prayerNotifyInput.type = "checkbox";
+    prayerNotifyLabel = el("span", "", "");
+    prayerNotifyBox.appendChild(prayerNotifyInput);
+    prayerNotifyBox.appendChild(prayerNotifyLabel);
     prayerWrap.appendChild(prayerTitle);
     prayerWrap.appendChild(prayerNext);
     prayerWrap.appendChild(prayerList);
+    prayerWrap.appendChild(prayerNotifyBox);
     scroll.appendChild(prayerWrap);
 
     form = el("form", "ni-form");
@@ -237,13 +258,16 @@
     link.rel = "noopener noreferrer";
     attribution.appendChild(document.createTextNode(""));
     attribution.appendChild(link);
-    attribution.appendChild(document.createTextNode(" · CC BY 3.0"));
+    attribution.appendChild(document.createTextNode(" · CC BY 3.0 · UmmahAPI"));
     scroll.appendChild(attribution);
 
     panel.appendChild(scroll);
     root.appendChild(panel);
     document.body.insertBefore(root, document.body.firstChild);
     document.body.classList.add("ni-host");
+    if (document.fonts && typeof document.fonts.load === "function") {
+      document.fonts.load('16px "Nexora Amiri Quran"').catch(function () {});
+    }
 
     return {
       nameLabel: nameLabel,
@@ -257,6 +281,11 @@
 
   var labels = buildDom();
 
+  function welcomeText() {
+    if (!account) return "";
+    return (lang === "ar" ? "أهلاً، " : "Welcome, ") + account.displayName;
+  }
+
   function categoryLabel(item) {
     var key = item && item.type && c.categories[item.type] ? item.type : "adhkar";
     return c.categories[key];
@@ -264,6 +293,7 @@
 
   function itemMeta(item) {
     if (!item) return "";
+    if (item.type === "welcome") return "";
     if (item.type === "verse") return c.quran + " · " + verseReference(item);
     if (item.type === "prayer") return c.prayerTimesTitle;
     var label = categoryLabel(item);
@@ -278,26 +308,31 @@
     root.lang = lang;
     pill.setAttribute("aria-label", c.open);
     closeBtn.setAttribute("aria-label", c.close);
-    firedTag.textContent = c.alarmFired;
     firedDismiss.setAttribute("aria-label", c.dismiss);
     labels.nameLabel.textContent = c.name;
     nameInput.placeholder = c.namePlaceholder;
     labels.timeLabel.textContent = c.time;
     labels.repeatText.textContent = c.repeat;
     submitBtn.textContent = c.add;
+    prayerNotifyLabel.textContent = c.prayerNotify;
     labels.alarmsTitle.textContent = c.alarmsTitle;
     labels.attributionText.textContent = c.attribution + " ";
     var granted = typeof Notification !== "undefined" && Notification.permission === "granted";
     notifyBtn.textContent = granted ? c.notificationsEnabled : c.enableNotifications;
     notifyBtn.hidden = granted;
-    notice.textContent = audioUnlocked ? c.noticeReady : c.noticeLocked;
-    rebuildItems();
+    updateNotice();
+    rebuildItems(true);
     renderPill();
     renderReminder();
     renderPrayers();
     renderFiredBanner();
     renderAlarms();
     updateClock();
+  }
+
+  function updateNotice() {
+    var blocked = prayerNotifyEnabled && typeof Notification !== "undefined" && Notification.permission === "denied";
+    notice.textContent = blocked ? c.noticeBlocked : (audioUnlocked ? c.noticeReady : c.noticeLocked);
   }
 
   function verseReference(item) {
@@ -314,22 +349,37 @@
     clean(target);
     if (!item) return;
     var text = itemText(item);
-    var useLatinBody = item.type !== "verse" && (lang === "en" && Boolean(item.en) || item.type === "prayer");
+    var useLatinBody = item.type === "welcome" || item.type === "prayer" ||
+      (item.type !== "verse" && lang === "en" && Boolean(item.en));
     var body = el("span", useLatinBody ? "ni-reminder-body" : "ni-quran", text);
-    body.dir = useLatinBody ? "auto" : "rtl";
-    body.lang = useLatinBody ? (lang === "en" && item.en ? "en" : lang) : "ar";
+    body.dir = item.type === "welcome" ? (lang === "ar" ? "rtl" : "ltr") : (useLatinBody ? "auto" : "rtl");
+    body.lang = item.type === "welcome" ? lang : (useLatinBody ? (lang === "en" && item.en ? "en" : lang) : "ar");
     target.appendChild(body);
     if (showMeta) reminderMeta.textContent = itemMeta(item);
   }
 
+  function activeAlert() {
+    if (activeAlarm && Date.now() < firedUntil) return { kind: "alarm", alarm: activeAlarm, text: c.alarmFired + ": " + activeAlarm.name, label: c.alarmLabel };
+    if (prayerAlert && Date.now() < prayerAlert.until) {
+      return {
+        kind: "prayer",
+        text: c.prayerAlertTitle + ": " + prayerAlert.name + " " + prayerAlert.time + " · " + c.inTime + " 2 " + c.minute,
+        label: c.prayerAlertTitle
+      };
+    }
+    return null;
+  }
+
   function renderPill() {
     clean(pillText);
-    if (activeAlarm && Date.now() < firedUntil) {
-      pillText.appendChild(el("span", "ni-fired-tag", c.alarmLabel));
-      pillText.appendChild(document.createTextNode(" " + activeAlarm.name));
+    var alert = activeAlert();
+    if (alert) {
+      pillText.appendChild(el("span", "ni-fired-tag", alert.label));
+      pillText.appendChild(document.createTextNode(" " + alert.text.slice(alert.label.length + 2)));
       root.setAttribute("data-fired", "true");
     } else {
       activeAlarm = null;
+      prayerAlert = null;
       root.setAttribute("data-fired", "false");
       var item = items[activeIndex];
       if (!item) {
@@ -352,17 +402,32 @@
     renderItemInto(reminderText, item, true);
   }
 
-  function cairoNowMinutes() {
+  function cairoParts(now) {
+    var parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", hour12: false
+    }).formatToParts(now || new Date());
+    var map = {};
+    parts.forEach(function (p) { map[p.type] = p.value; });
+    return map;
+  }
+
+  function cairoDateOf(now) {
     try {
-      var parts = new Intl.DateTimeFormat("en-GB", {
-        timeZone: "Africa/Cairo", hour: "2-digit", minute: "2-digit", hour12: false
-      }).formatToParts(new Date());
-      var hour = Number((parts.find(function (p) { return p.type === "hour"; }) || {}).value || 0) % 24;
-      var minute = Number((parts.find(function (p) { return p.type === "minute"; }) || {}).value || 0);
-      return hour * 60 + minute;
+      var p = cairoParts(now);
+      return `${p.year}-${p.month}-${p.day}`;
     } catch (error) {
-      var now = new Date();
-      return now.getHours() * 60 + now.getMinutes();
+      return dateKey(now || new Date());
+    }
+  }
+
+  function cairoNowMinutes(now) {
+    try {
+      var p = cairoParts(now);
+      return (Number(p.hour) % 24) * 60 + Number(p.minute);
+    } catch (error) {
+      var d = now || new Date();
+      return d.getHours() * 60 + d.getMinutes();
     }
   }
 
@@ -413,10 +478,12 @@
       row.appendChild(el("strong", "ni-prayer-time", value));
       prayerList.appendChild(row);
     });
+    prayerNotifyInput.checked = prayerNotifyEnabled;
   }
 
-  function rebuildItems() {
+  function rebuildItems(keepSelection) {
     var result = [];
+    if (account) result.push({ type: "welcome", text: welcomeText() });
     var prayerSlots = [];
     if (prayerTimes && prayerTimes.times) {
       for (var i = 0; i < PRAYER_ORDER.length; i++) {
@@ -440,7 +507,7 @@
       }
     }
     while (prayerIndex < prayerSlots.length) result.push(prayerSlots[prayerIndex++]);
-    var previousText = items[activeIndex] ? items[activeIndex].text : "";
+    var previousText = keepSelection && items[activeIndex] ? items[activeIndex].text : "";
     items = result;
     if (!items.length) activeIndex = 0;
     else {
@@ -450,11 +517,13 @@
   }
 
   function renderFiredBanner() {
-    if (!activeAlarm || Date.now() >= firedUntil) {
+    var alert = activeAlert();
+    if (!alert) {
       firedBanner.hidden = true;
       return;
     }
-    firedName.textContent = c.alarmFired + ": " + activeAlarm.name;
+    firedTag.textContent = alert.label;
+    firedName.textContent = alert.text;
     firedBanner.hidden = false;
   }
 
@@ -549,7 +618,7 @@
     } catch (error) {
       audioCtx = null;
     }
-    notice.textContent = c.noticeReady;
+    updateNotice();
   }
 
   function playChime() {
@@ -573,13 +642,10 @@
     } catch (error) {}
   }
 
-  function sendNotification(alarm) {
+  function sendNotification(title, body, tag) {
     if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
     try {
-      new Notification(c.notificationTitle, {
-        body: alarm.name,
-        tag: "nexora-island-" + alarm.id + "-" + Date.now()
-      });
+      new Notification(title, { body: body, tag: tag });
     } catch (error) {}
   }
 
@@ -593,7 +659,56 @@
     renderPill();
     renderFiredBanner();
     if (!silentAudio) playChime();
-    sendNotification(alarm);
+    sendNotification(c.notificationTitle, alarm.name, "nexora-island-" + alarm.id + "-" + Date.now());
+  }
+
+  function readPrayerFired(date) {
+    try {
+      var raw = JSON.parse(localStorage.getItem(PRAYER_FIRED_KEY) || "{}");
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+      var keys = Object.keys(raw).sort();
+      if (keys.length > 3) {
+        keys.slice(0, keys.length - 3).forEach(function (k) { delete raw[k]; });
+      }
+      if (!Array.isArray(raw[date])) raw[date] = [];
+      return raw;
+    } catch (error) {
+      var fresh = {};
+      fresh[date] = [];
+      return fresh;
+    }
+  }
+
+  function checkPrayerAlerts(nowMs) {
+    var now = new Date(nowMs || Date.now());
+    if (prayerAlert && now.getTime() >= prayerAlert.until) {
+      prayerAlert = null;
+      renderPill();
+      renderFiredBanner();
+    }
+    if (!account || !prayerNotifyEnabled || !prayerTimes || !prayerTimes.times) return;
+    var date = cairoDateOf(now);
+    var current = cairoNowMinutes(now);
+    var fired = readPrayerFired(date);
+    for (var i = 0; i < PRAYER_ALERT_ORDER.length; i++) {
+      var key = PRAYER_ALERT_ORDER[i];
+      var value = prayerTimes.times[key];
+      if (!/^\d{2}:\d{2}$/.test(String(value || ""))) continue;
+      var pieces = value.split(":").map(Number);
+      var at = pieces[0] * 60 + pieces[1];
+      var alertAt = at - 2;
+      if (current < alertAt || current >= at) continue;
+      if (fired[date].indexOf(key) >= 0) continue;
+      fired[date].push(key);
+      try { localStorage.setItem(PRAYER_FIRED_KEY, JSON.stringify(fired)); } catch (error) {}
+      prayerAlert = { key: key, name: c.prayerNames[key], time: value, until: Date.now() + 120000 };
+      var body = c.prayerAlertTitle + ": " + prayerAlert.name + " " + value + " · " + c.inTime + " 2 " + c.minute;
+      renderPill();
+      renderFiredBanner();
+      playChime();
+      sendNotification(c.prayerAlertTitle, body, "nexora-prayer-" + date + "-" + key);
+      break;
+    }
   }
 
   function matchesAt(alarm, when) {
@@ -614,6 +729,7 @@
       renderPill();
       renderFiredBanner();
     }
+    checkPrayerAlerts(when.getTime());
     renderPrayers();
     updateClock();
   }
@@ -648,6 +764,7 @@
   }
 
   function expand() {
+    if (!account) return;
     root.setAttribute("data-expanded", "true");
     pill.setAttribute("aria-expanded", "true");
     updateClock();
@@ -662,7 +779,36 @@
 
   function dismissAlarm() {
     activeAlarm = null;
+    prayerAlert = null;
     firedUntil = 0;
+    renderPill();
+    renderFiredBanner();
+  }
+
+  function setAccount(detail) {
+    var displayName = String((detail && (detail.displayName || detail.name)) || "").trim();
+    var accountId = String((detail && detail.accountId) || "").trim();
+    var name = displayName || accountId;
+    if (!name) { clearAccount(); return; }
+    account = { accountId: accountId, displayName: name, token: String((detail && detail.token) || "") };
+    root.setAttribute("data-visible", "true");
+    activeIndex = 0;
+    rebuildItems(false);
+    renderPill();
+    renderReminder();
+    renderFiredBanner();
+    updatePillHeight();
+    updateClock();
+  }
+
+  function clearAccount() {
+    account = null;
+    prayerAlert = null;
+    activeAlarm = null;
+    firedUntil = 0;
+    collapse();
+    root.setAttribute("data-visible", "false");
+    rebuildItems();
     renderPill();
     renderFiredBanner();
   }
@@ -710,6 +856,28 @@
     unlockAudio();
     if (event.key === "Escape" && root.getAttribute("data-expanded") === "true") collapse();
   }, true);
+  window.addEventListener("nexora:account", function (event) {
+    if (event.detail) setAccount(event.detail);
+    else clearAccount();
+  });
+
+  prayerNotifyInput.addEventListener("change", function () {
+    unlockAudio();
+    prayerNotifyEnabled = prayerNotifyInput.checked;
+    try { localStorage.setItem(PRAYER_NOTIFY_KEY, prayerNotifyEnabled ? "1" : "0"); } catch (error) {}
+    if (prayerNotifyEnabled && typeof Notification !== "undefined" && Notification.permission === "default") {
+      Notification.requestPermission().then(updateNotice).catch(updateNotice);
+    } else {
+      updateNotice();
+    }
+    if (!prayerNotifyEnabled) {
+      prayerAlert = null;
+      renderPill();
+      renderFiredBanner();
+    } else {
+      checkPrayerAlerts(Date.now());
+    }
+  });
 
   form.addEventListener("submit", function (event) {
     event.preventDefault();
@@ -766,7 +934,8 @@
   }, 1000);
 
   setInterval(function () {
-    if (root.getAttribute("data-expanded") === "false" && !(activeAlarm && Date.now() < firedUntil)) {
+    if (root.getAttribute("data-expanded") === "false" && !(activeAlarm && Date.now() < firedUntil) &&
+        !(prayerAlert && Date.now() < prayerAlert.until)) {
       setItem(activeIndex + 1);
     }
   }, ROTATE_MS);
@@ -775,6 +944,7 @@
     new ResizeObserver(updatePillHeight).observe(pill);
   }
 
+  try { prayerNotifyEnabled = localStorage.getItem(PRAYER_NOTIFY_KEY) === "1"; } catch (error) {}
   alarms = readAlarms();
   applyCopy();
   scanMissed(Date.now());
@@ -805,18 +975,31 @@
     getState: function () {
       return {
         lang: lang,
+        visible: root.getAttribute("data-visible") === "true",
+        account: account ? account.displayName : null,
         expanded: root.getAttribute("data-expanded") === "true",
         fired: root.getAttribute("data-fired") === "true",
         activeAlarm: activeAlarm ? activeAlarm.name : null,
+        prayerAlert: prayerAlert ? prayerAlert.key : null,
+        prayerNotify: prayerNotifyEnabled,
         alarms: alarms.slice(),
         activeIndex: activeIndex,
         audioUnlocked: audioUnlocked
       };
     },
+    setAccount: setAccount,
+    clearAccount: clearAccount,
     expand: expand,
     collapse: collapse,
     dismissAlarm: dismissAlarm,
     checkAlarmsAt: checkAlarmsAt,
+    checkPrayerAlerts: checkPrayerAlerts,
+    setPrayerNotify: function (enabled) {
+      prayerNotifyEnabled = Boolean(enabled);
+      prayerNotifyInput.checked = prayerNotifyEnabled;
+      try { localStorage.setItem(PRAYER_NOTIFY_KEY, prayerNotifyEnabled ? "1" : "0"); } catch (error) {}
+      updateNotice();
+    },
     scanMissed: scanMissed,
     setAlarms: function (list) { alarms = list.slice(); saveAlarms(); renderAlarms(); },
     setLang: function (next) { try { localStorage.setItem("nexora_lang", next); } catch (error) {} applyCopy(); }

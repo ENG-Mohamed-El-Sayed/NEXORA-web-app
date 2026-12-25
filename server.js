@@ -8,6 +8,7 @@ const { runDatabaseMigrations } = require("./services/database-migrations");
 const { resolveDatabaseConfig } = require("./services/database-config");
 const { loadDynamicIsland, readSeedData, seedDynamicIsland } = require("./services/dynamic-island-store");
 const { getCairoPrayerTimes } = require("./services/prayer-times-store");
+const { syncOnlineContent } = require("./services/island-online-content-store");
 const webauthn = require("./services/webauthn");
 
 function loadEnvFile(file) {
@@ -206,6 +207,13 @@ async function initializeDatabase() {
       await seedDynamicIsland(databasePool, readSeedData(), console);
     } catch (error) {
       console.warn("Dynamic Island initial seed skipped:", error.message);
+    }
+    try {
+      // Fetch short hadith/adhkar/istighfar/salawat verbatim from UmmahAPI
+      // into MySQL so all island display data still comes from the database.
+      await syncOnlineContent(databasePool, { logger: console });
+    } catch (error) {
+      console.warn("Dynamic Island online content sync skipped:", error.message);
     }
   }
   const [accounts] = await databasePool.query("SELECT account_id, display_name, email, salt, password_hash, account_data, is_admin, last_login_at, last_seen_at, created_at, updated_at FROM accounts");
@@ -3265,6 +3273,15 @@ app.get("/api/dynamic-island/reminders", publicNoStore, dynamicIslandLimit, asyn
   } catch (error) {
     if (error?.code !== "ER_NO_SUCH_TABLE") console.warn("Dynamic Island database read failed:", error.message);
     payload = readSeedData();
+  }
+  if (!Array.isArray(payload.adhkar) || payload.adhkar.length === 0) {
+    await syncOnlineContent(databasePool, { logger: console }).catch(() => {});
+    try {
+      payload = await loadDynamicIsland(databasePool);
+    } catch (error) {
+      if (error?.code !== "ER_NO_SUCH_TABLE") console.warn("Dynamic Island database read failed:", error.message);
+      payload = readSeedData();
+    }
   }
   try {
     payload.prayerTimes = await getCairoPrayerTimes(databasePool, { logger: console });

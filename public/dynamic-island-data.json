@@ -3,7 +3,8 @@
     "quranText": "Tanzil Quran Text (Uthmani, Version 1.1), Copyright (C) 2007-2026 Tanzil Project, CC BY 3.0 — https://tanzil.net",
     "quranMetadata": "Tanzil Quran Metadata — https://tanzil.net",
     "font": "Amiri Quran by The Amiri Project Authors, SIL Open Font License — https://github.com/aliftype/amiri",
-    "prayerTimes": "Aladhan Prayer Times API — Egyptian General Authority of Survey (method 5) — https://aladhan.com/prayer-times-api"
+    "prayerTimes": "Aladhan Prayer Times API — Egyptian General Authority of Survey (method 5) — https://aladhan.com/prayer-times-api",
+    "onlineContent": "Hadith, adhkar and istighfar text from UmmahAPI (ummahapi.com), copied verbatim with source references"
   },
   "verses": [
     {

@@ -3,7 +3,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const SEED_FILE = path.join(__dirname, "..", "public", "dynamic-island-data.json");
-const KINDS = new Set(["verse", "adhkar", "salawat", "hadith", "reminder"]);
+const ONLINE_SOURCE = "UmmahAPI (ummahapi.com)";
+const KINDS = new Set(["verse", "adhkar", "salawat", "hadith", "reminder", "istighfar"]);
 
 function readSeedData() {
   return JSON.parse(fs.readFileSync(SEED_FILE, "utf8").replace(/^\uFEFF/, ""));
@@ -71,7 +72,8 @@ async function seedDynamicIsland(pool, data = readSeedData(), logger = console) 
     ["quran_text", meta.quranText || ""],
     ["quran_metadata", meta.quranMetadata || ""],
     ["font", meta.font || ""],
-    ["prayer_times", meta.prayerTimes || ""]
+    ["prayer_times", meta.prayerTimes || ""],
+    ["online_content", meta.onlineContent || ""]
   ].filter(([, value]) => value);
 
   const connection = await pool.getConnection();
@@ -98,14 +100,20 @@ async function seedDynamicIsland(pool, data = readSeedData(), logger = console) 
           row.surah_name_en, row.text, row.en_text, row.reference, row.source]
       );
     }
+    // Keep online-sourced hadith/adhkar rows; they are managed by their own sync.
+    const keepOnline = `kind <> 'verse' AND source = ?`;
     if (rows.length) {
       const keys = rows.map((row) => row.seed_key);
       await connection.query(
-        `DELETE FROM dynamic_island_reminders WHERE seed_key NOT IN (${keys.map(() => "?").join(",")})`,
-        keys
+        `DELETE FROM dynamic_island_reminders
+         WHERE seed_key NOT IN (${keys.map(() => "?").join(",")}) AND NOT (${keepOnline})`,
+        [...keys, ONLINE_SOURCE]
       );
     } else {
-      await connection.query("DELETE FROM dynamic_island_reminders");
+      await connection.query(
+        `DELETE FROM dynamic_island_reminders WHERE NOT (${keepOnline})`,
+        [ONLINE_SOURCE]
+      );
     }
     for (const [key, value] of metaRows) {
       await connection.query(
@@ -165,7 +173,8 @@ async function loadDynamicIsland(pool) {
       quranText: meta.get("quran_text") || "",
       quranMetadata: meta.get("quran_metadata") || "",
       font: meta.get("font") || "",
-      prayerTimes: meta.get("prayer_times") || ""
+      prayerTimes: meta.get("prayer_times") || "",
+      onlineContent: meta.get("online_content") || ""
     },
     verses,
     adhkar,
@@ -174,4 +183,4 @@ async function loadDynamicIsland(pool) {
   };
 }
 
-module.exports = { readSeedData, seedKey, buildRows, seedDynamicIsland, loadDynamicIsland };
+module.exports = { readSeedData, seedKey, buildRows, seedDynamicIsland, loadDynamicIsland, ONLINE_SOURCE };

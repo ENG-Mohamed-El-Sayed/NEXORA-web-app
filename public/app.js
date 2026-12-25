@@ -769,6 +769,13 @@ async function completeSignIn(result) {
   // run in the background so the voice is not delayed by network requests.
   hideAuth();
   renderUser();
+  window.dispatchEvent(new CustomEvent("nexora:account", {
+    detail: {
+      accountId: state.accountId,
+      displayName: state.displayName || state.user?.profile?.displayName || "",
+      token: state.authToken
+    }
+  }));
   if (location.hash === "#platform" || location.hash.startsWith("#platform/")) handlePlatformHash();
   else location.hash = "platform";
   playWelcomeSpeech(state.displayName);
@@ -1530,6 +1537,7 @@ function clearSessionState(message = "") {
   resetExam();
   setExamMode(false);
   state.user = createGuestUser();
+  window.dispatchEvent(new CustomEvent("nexora:account", { detail: null }));
   $("#platform").classList.add("hidden");
   $("#settingsPage").classList.add("hidden");
   $("#profilePage").classList.add("hidden");
