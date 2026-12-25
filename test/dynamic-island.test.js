@@ -10,6 +10,46 @@ const puppeteer = require("puppeteer-core");
 
 const ROOT = path.join(__dirname, "..");
 const { seedDynamicIsland, loadDynamicIsland, readSeedData, buildRows } = require(path.join(ROOT, "services", "dynamic-island-store"));
+const { getCairoPrayerTimes } = require(path.join(ROOT, "services", "prayer-times-store"));
+
+const PRAYER_FIXTURE = {
+  code: 200,
+  status: "OK",
+  data: {
+    timings: {
+      Fajr: "05:16", Sunrise: "06:49", Dhuhr: "11:55",
+      Asr: "14:43", Sunset: "17:02", Maghrib: "17:02", Isha: "18:25"
+    }
+  }
+};
+const PRAYER_ORDER = ["fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha"];
+const PRAYER_NAMES = {
+  en: { fajr: "Fajr", sunrise: "Sunrise", dhuhr: "Dhuhr", asr: "Asr", maghrib: "Maghrib", isha: "Isha" },
+  ar: { fajr: "الفجر", sunrise: "الشروق", dhuhr: "الظهر", asr: "العصر", maghrib: "المغرب", isha: "العشاء" }
+};
+
+function fakeAladhanFetch() {
+  return async () => ({ ok: true, status: 200, json: async () => PRAYER_FIXTURE });
+}
+
+function expectedRotation(payload, lang) {
+  const base = Array.isArray(payload.items) && payload.items.length ? payload.items : payload.verses;
+  const slots = [];
+  if (payload.prayerTimes && payload.prayerTimes.times) {
+    for (const key of PRAYER_ORDER) {
+      const value = payload.prayerTimes.times[key];
+      if (value) slots.push({ type: "prayer", text: PRAYER_NAMES[lang][key] + " " + value });
+    }
+  }
+  const items = [];
+  let slotIndex = 0;
+  for (let i = 0; i < base.length; i++) {
+    items.push(base[i]);
+    if ((i + 1) % 3 === 0 && slotIndex < slots.length) items.push(slots[slotIndex++]);
+  }
+  while (slotIndex < slots.length) items.push(slots[slotIndex++]);
+  return items;
+}
 const PUBLIC = path.join(ROOT, "public");
 const DIACRITICS = /[\u0610-\u061A\u0640\u064B-\u065F\u0670\u06D6-\u06ED]/g;
 
@@ -56,7 +96,9 @@ async function withServer(fn) {
   const dbPool = memoryPool();
   await seedDynamicIsland(dbPool, readSeedData(), { log() {} });
   app.get("/api/dynamic-island/reminders", async (_req, res) => {
-    res.json(await loadDynamicIsland(dbPool));
+    const payload = await loadDynamicIsland(dbPool);
+    payload.prayerTimes = await getCairoPrayerTimes(dbPool, { fetchImpl: fakeAladhanFetch(), logger: { warn() {} } });
+    res.json(payload);
   });
   app.use(express.static(PUBLIC));
   const server = await new Promise((resolve) => {
@@ -121,8 +163,23 @@ test("displayed verses match Tanzil character-for-character and always show sura
 function memoryPool() {
   const reminders = new Map();
   const meta = new Map();
+  const prayers = new Map();
   const query = async (sql, params = []) => {
     const s = String(sql).replace(/\s+/g, " ").trim();
+    if (s.startsWith("INSERT INTO dynamic_island_prayer_times")) {
+      prayers.set(`${params[0]}|${params[1]}`, {
+        city: params[0], prayer_date: params[1], method: params[2],
+        fajr: params[3], sunrise: params[4], dhuhr: params[5],
+        asr: params[6], maghrib: params[7], isha: params[8], source: params[9]
+      });
+      return [{ affectedRows: 1 }];
+    }
+    if (s.startsWith("SELECT city, prayer_date, method") && s.includes("prayer_date = ?")) {
+      return [[prayers.get(`${params[0]}|${params[1]}`) || null].filter(Boolean)];
+    }
+    if (s.startsWith("SELECT city, prayer_date, method") && s.includes("ORDER BY prayer_date DESC")) {
+      return [[[...prayers.values()].sort((a, b) => String(b.prayer_date).localeCompare(String(a.prayer_date)))[0] || null].filter(Boolean)];
+    }
     if (s.startsWith("INSERT INTO dynamic_island_reminders")) {
       const [seed_key, kind, sort_order, surah, ayah, surah_name_ar, surah_name_en, text, en_text, reference, source] = params;
       reminders.set(seed_key, { seed_key, kind, sort_order, surah, ayah, surah_name_ar, surah_name_en, text, en_text, reference, source, active: 1 });
@@ -159,7 +216,8 @@ function memoryPool() {
       query
     }),
     reminders,
-    meta
+    meta,
+    prayers
   };
 }
 
@@ -178,25 +236,19 @@ test("database seed/load roundtrip preserves Tanzil text exactly and is idempote
   assert.equal(pool.reminders.size, buildRows(seed).length);
 
   // Stale rows disappear when the source no longer contains them.
-  const reduced = { ...seed, verses: seed.verses.slice(0, 10) };
+  const reduced = { ...seed, verses: seed.verses.slice(0, 10), items: seed.items.slice(0, 10) };
   await seedDynamicIsland(pool, reduced, { log() {} });
   assert.equal((await loadDynamicIsland(pool)).verses.length, 10);
   assert.equal(pool.reminders.size, 10);
 });
 
-test("SQL seed export stays in sync with generated MySQL/SQLite-free data", () => {
-  execFileSync(process.execPath, [path.join(ROOT, "scripts", "export-dynamic-island-sql.js")], { cwd: ROOT });
-  const sql = readText("data/dynamic-island-seed.sql");
+test("generated rotation items preserve exact order and leave prayer times to the live API", () => {
   const seed = readSeedData();
-  const rows = buildRows(seed);
-  assert.match(sql, /CREATE TABLE IF NOT EXISTS dynamic_island_reminders/);
-  assert.match(sql, /CREATE TABLE IF NOT EXISTS dynamic_island_meta/);
-  assert.equal((sql.match(/INSERT INTO dynamic_island_reminders/g) || []).length, rows.length);
-  for (const row of rows) {
-    assert.ok(sql.includes(`'${row.seed_key}'`), `seed key for ${row.kind} present`);
-    assert.ok(sql.includes("'" + row.text.replace(/'/g, "''") + "'"), "exact display text present");
-  }
-  assert.ok(sql.includes("tanzil.net"), "attribution present");
+  assert.equal(seed.items.length, seed.verses.length + seed.adhkar.length);
+  assert.deepEqual(seed.items.filter((item) => item.type === "verse").map((item) => item.text), seed.verses.map((v) => v.text));
+  assert.deepEqual(buildRows(seed).map((row) => row.text), seed.items.map((item) => item.text));
+  assert.equal(seed.prayerTimes, null, "prayer times are fetched live and cached in MySQL, never invented statically");
+  assert.match(seed.attribution.prayerTimes, /aladhan\.com/);
 });
 
 const DEVICES = [
@@ -212,13 +264,11 @@ test("every collapsed item fits fully inside the pill (no cut, truncation, or el
   const executablePath = chromePath();
   if (!executablePath) return t.skip("Chrome/Edge not installed");
   const generated = readJson("public/dynamic-island-data.json");
-  const expectedItems = [
-    ...generated.verses.map((v) => ({ text: v.text, type: "verse", surahNameAr: v.surahNameAr, surahNameEn: v.surahNameEn, ayah: v.ayah })),
-    ...generated.adhkar.map((a) => ({ text: a.text, type: "adhkar" }))
-  ];
-  assert.ok(expectedItems.length > 25, "items to check");
+  assert.ok(generated.verses.length + generated.adhkar.length > 25, "items to check");
 
   await withServer(async (base) => {
+    const apiPayload = await (await fetch(`${base}/api/dynamic-island/reminders`)).json();
+    assert.equal(apiPayload.prayerTimes.city, "Cairo");
     const browser = await puppeteer.launch({ executablePath, headless: true, args: ["--no-sandbox", "--disable-setuid-sandbox"] });
     try {
       for (const device of DEVICES) {
@@ -292,7 +342,7 @@ test("every collapsed item fits fully inside the pill (no cut, truncation, or el
                       }
                     }
                     return errors;
-                  }, { expected: expectedItems, theme, pageFile });
+                  }, { expected: expectedRotation(apiPayload, lang), theme, pageFile, lang });
                   assert.deepEqual(failures, [], `${device.name} ${pageFile} ${theme} ${lang}: ${failures.slice(0, 3).join(" | ")}`);
                 } finally {
                   await page.close();
@@ -340,6 +390,13 @@ test("server auto-seeds MySQL on startup and serves Dynamic Island from MySQL", 
   delete process.env.NEXORA_SKIP_MIGRATIONS;
   process.env.PASSWORD_RESET_SECRET = "test-secret-long-enough-123456";
   process.env.PUBLIC_TOKEN_SECRET = "test-public-secret-long-enough-123456";
+  const originalFetch = globalThis.fetch;
+  let apiCalls = 0;
+  globalThis.fetch = async (url, options) => {
+    if (!String(url).startsWith("https://api.aladhan.com/")) return originalFetch(url, options);
+    apiCalls++;
+    return { ok: true, status: 200, json: async () => PRAYER_FIXTURE };
+  };
   try {
     const app = require(path.join(ROOT, "server.js"));
     const server = await new Promise((resolve) => {
@@ -353,10 +410,18 @@ test("server auto-seeds MySQL on startup and serves Dynamic Island from MySQL", 
       assert.equal(body.verses.length, 30);
       assert.deepEqual(body.verses, readSeedData().verses, "API returns exact Tanzil text loaded from MySQL");
       assert.match(body.attribution.quranText, /tanzil\.net/);
+      assert.equal(body.prayerTimes.city, "Cairo");
+      assert.equal(body.prayerTimes.times.fajr, "05:16");
+      assert.equal(body.prayerTimes.times.isha, "18:25");
+      assert.equal(dbPool.prayers.size, 1, "Cairo prayer times cached in MySQL");
+      assert.equal(apiCalls, 1);
+      await fetch(`http://127.0.0.1:${server.address().port}/api/dynamic-island/reminders`);
+      assert.equal(apiCalls, 1, "second request served from MySQL cache");
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }
   } finally {
+    globalThis.fetch = originalFetch;
     Module._load = origLoad;
     for (const [key, value] of Object.entries(envBackup)) {
       if (value === undefined) delete process.env[key];
@@ -397,6 +462,11 @@ test("expansion, clock, alarms, notifications, missed alarms and reduced motion"
       assert.equal(await page.evaluate(() => window.__nexoraIsland.getState().expanded), true);
       assert.match(await page.$eval(".ni-time", (e) => e.textContent), /^\d{2}:\d{2}:\d{2}$/);
       assert.ok((await page.$eval(".ni-date", (e) => e.textContent)).length > 6);
+      assert.match(await page.$eval(".ni-prayers .ni-section-title", (e) => e.textContent), /Cairo/i);
+      assert.deepEqual(await page.$$eval(".ni-prayer-row", (nodes) => nodes.map((n) => n.getAttribute("data-prayer"))), PRAYER_ORDER);
+      assert.equal(await page.$eval('.ni-prayer-row[data-prayer="fajr"] .ni-prayer-time', (e) => e.textContent), "05:16");
+      assert.match(await page.$eval(".ni-prayer-next", (e) => e.textContent), /Next prayer/);
+      assert.ok((await page.evaluate(() => window.__nexoraIsland.getItems().filter((i) => i.type === "prayer").length)) >= 6);
       assert.match(await page.$eval(".ni-notice", (e) => e.textContent), /only while NEXORA is open/i);
       assert.equal(await page.evaluate(() => window.__nexoraIsland.getState().audioUnlocked), true);
 

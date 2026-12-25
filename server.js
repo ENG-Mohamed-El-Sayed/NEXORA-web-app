@@ -7,6 +7,7 @@ const nodemailer = require("nodemailer");
 const { runDatabaseMigrations } = require("./services/database-migrations");
 const { resolveDatabaseConfig } = require("./services/database-config");
 const { loadDynamicIsland, readSeedData, seedDynamicIsland } = require("./services/dynamic-island-store");
+const { getCairoPrayerTimes } = require("./services/prayer-times-store");
 const webauthn = require("./services/webauthn");
 
 function loadEnvFile(file) {
@@ -200,10 +201,9 @@ async function initializeDatabase() {
   if (String(process.env.NEXORA_SKIP_MIGRATIONS || "").toLowerCase() !== "true") {
     await runDatabaseMigrations(databasePool, console);
     try {
-      const [countRows] = await databasePool.query("SELECT COUNT(*) AS total FROM dynamic_island_reminders");
-      if (Number(countRows[0]?.total || 0) === 0) {
-        await seedDynamicIsland(databasePool, readSeedData(), console);
-      }
+      // Idempotent on every cold start so redeploying with new user-provided
+      // adhkar/hadith/salawat updates MySQL automatically.
+      await seedDynamicIsland(databasePool, readSeedData(), console);
     } catch (error) {
       console.warn("Dynamic Island initial seed skipped:", error.message);
     }
@@ -3265,6 +3265,12 @@ app.get("/api/dynamic-island/reminders", publicNoStore, dynamicIslandLimit, asyn
   } catch (error) {
     if (error?.code !== "ER_NO_SUCH_TABLE") console.warn("Dynamic Island database read failed:", error.message);
     payload = readSeedData();
+  }
+  try {
+    payload.prayerTimes = await getCairoPrayerTimes(databasePool, { logger: console });
+  } catch (error) {
+    console.warn("Cairo prayer times unavailable:", error.message);
+    payload.prayerTimes = null;
   }
   res.json(payload);
 }));

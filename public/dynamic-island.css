@@ -236,6 +236,59 @@
 }
 
 .ni-reminder-text.ni-quran { font-size: clamp(1.15rem, 4vw, 1.4rem); font-weight: 400; }
+.ni-reminder-body {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: normal;
+  text-overflow: clip;
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.ni-prayers {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+.ni-prayers[hidden] { display: none; }
+.ni-prayers .ni-section-title { text-transform: none; }
+.ni-prayer-next {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.82rem;
+  font-weight: 800;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.ni-prayer-list { display: grid; gap: 5px; }
+.ni-prayer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 0.84rem;
+}
+
+.ni-prayer-row[data-active="true"] {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.ni-prayer-name { color: var(--muted); font-weight: 700; }
+.ni-prayer-row[data-active="true"] .ni-prayer-name { color: var(--text); }
+.ni-prayer-time { font-size: 0.88rem; font-weight: 900; font-variant-numeric: tabular-nums; }
 
 .ni-form {
   display: grid;

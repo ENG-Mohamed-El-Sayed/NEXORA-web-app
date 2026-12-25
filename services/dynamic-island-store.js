@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const SEED_FILE = path.join(__dirname, "..", "public", "dynamic-island-data.json");
+const KINDS = new Set(["verse", "adhkar", "salawat", "hadith", "reminder"]);
 
 function readSeedData() {
   return JSON.parse(fs.readFileSync(SEED_FILE, "utf8").replace(/^\uFEFF/, ""));
@@ -12,31 +13,45 @@ function seedKey(kind, identifier) {
   return crypto.createHash("sha256").update(`${kind}|${identifier}`).digest("hex");
 }
 
-function buildRows(data) {
+function normalizeKind(value) {
+  const kind = String(value || "").toLowerCase();
+  return KINDS.has(kind) ? kind : "adhkar";
+}
+
+function orderedItems(data) {
+  if (Array.isArray(data?.items) && data.items.length) return data.items;
   const verses = Array.isArray(data?.verses) ? data.verses : [];
   const adhkar = Array.isArray(data?.adhkar) ? data.adhkar : [];
-  const rows = [];
-  verses.forEach((verse, index) => {
-    rows.push({
-      seed_key: seedKey("verse", `${verse.surah}|${verse.ayah}`),
-      kind: "verse",
-      sort_order: index,
-      surah: verse.surah,
-      ayah: verse.ayah,
-      surah_name_ar: verse.surahNameAr,
-      surah_name_en: verse.surahNameEn,
-      text: verse.text,
-      en_text: null,
-      reference: null,
-      source: null
-    });
-  });
-  adhkar.forEach((item, index) => {
-    const kind = item.category === "salawat" ? "salawat" : "adhkar";
-    rows.push({
+  const items = [];
+  for (let i = 0; i < Math.max(verses.length, adhkar.length); i++) {
+    if (verses[i]) items.push({ type: "verse", ...verses[i] });
+    if (adhkar[i]) items.push({ type: adhkar[i].category || "adhkar", ...adhkar[i] });
+  }
+  return items;
+}
+
+function buildRows(data) {
+  return orderedItems(data).map((item, index) => {
+    const kind = item.type === "verse" ? "verse" : normalizeKind(item.category || item.type);
+    if (kind === "verse") {
+      return {
+        seed_key: seedKey("verse", `${item.surah}|${item.ayah}`),
+        kind,
+        sort_order: index,
+        surah: item.surah,
+        ayah: item.ayah,
+        surah_name_ar: item.surahNameAr,
+        surah_name_en: item.surahNameEn,
+        text: item.text,
+        en_text: null,
+        reference: null,
+        source: null
+      };
+    }
+    return {
       seed_key: seedKey(kind, item.text),
       kind,
-      sort_order: verses.length + index,
+      sort_order: index,
       surah: null,
       ayah: null,
       surah_name_ar: null,
@@ -45,9 +60,8 @@ function buildRows(data) {
       en_text: item.en || null,
       reference: item.reference || item.title || null,
       source: item.source || null
-    });
+    };
   });
-  return rows;
 }
 
 async function seedDynamicIsland(pool, data = readSeedData(), logger = console) {
@@ -56,7 +70,8 @@ async function seedDynamicIsland(pool, data = readSeedData(), logger = console) 
   const metaRows = [
     ["quran_text", meta.quranText || ""],
     ["quran_metadata", meta.quranMetadata || ""],
-    ["font", meta.font || ""]
+    ["font", meta.font || ""],
+    ["prayer_times", meta.prayerTimes || ""]
   ].filter(([, value]) => value);
 
   const connection = await pool.getConnection();
@@ -101,7 +116,7 @@ async function seedDynamicIsland(pool, data = readSeedData(), logger = console) 
     }
     await connection.commit();
     if (logger && typeof logger.log === "function") {
-      logger.log(`Dynamic Island seeded: ${rows.filter((r) => r.kind === "verse").length} verses, ${rows.filter((r) => r.kind !== "verse").length} adhkar/salawat.`);
+      logger.log(`Dynamic Island seeded: ${rows.filter((r) => r.kind === "verse").length} verses, ${rows.filter((r) => r.kind !== "verse").length} adhkar/hadith/salawat.`);
     }
     return { verses: rows.filter((r) => r.kind === "verse").length, adhkar: rows.filter((r) => r.kind !== "verse").length };
   } catch (error) {
@@ -123,31 +138,39 @@ async function loadDynamicIsland(pool) {
   const meta = new Map(metaRows.map((row) => [String(row.meta_key), String(row.meta_value)]));
   const verses = [];
   const adhkar = [];
+  const items = [];
   for (const row of rows) {
-    if (row.kind === "verse") {
-      verses.push({
+    const kind = normalizeKind(row.kind);
+    if (kind === "verse") {
+      const verse = {
         surah: Number(row.surah),
         ayah: Number(row.ayah),
         surahNameAr: String(row.surah_name_ar || ""),
         surahNameEn: String(row.surah_name_en || ""),
         text: String(row.text)
-      });
+      };
+      verses.push(verse);
+      items.push({ type: "verse", ...verse });
     } else {
-      const item = { text: String(row.text), category: String(row.kind) };
+      const item = { text: String(row.text), category: kind };
       if (row.en_text) item.en = String(row.en_text);
       if (row.reference) item.reference = String(row.reference);
       if (row.source) item.source = String(row.source);
       adhkar.push(item);
+      items.push({ ...item, type: kind });
     }
   }
   return {
     attribution: {
       quranText: meta.get("quran_text") || "",
       quranMetadata: meta.get("quran_metadata") || "",
-      font: meta.get("font") || ""
+      font: meta.get("font") || "",
+      prayerTimes: meta.get("prayer_times") || ""
     },
     verses,
-    adhkar
+    adhkar,
+    items,
+    prayerTimes: null
   };
 }
 

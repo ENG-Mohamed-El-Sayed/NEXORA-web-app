@@ -2,7 +2,8 @@
   "attribution": {
     "quranText": "Tanzil Quran Text (Uthmani, Version 1.1), Copyright (C) 2007-2026 Tanzil Project, CC BY 3.0 — https://tanzil.net",
     "quranMetadata": "Tanzil Quran Metadata — https://tanzil.net",
-    "font": "Amiri Quran by The Amiri Project Authors, SIL Open Font License — https://github.com/aliftype/amiri"
+    "font": "Amiri Quran by The Amiri Project Authors, SIL Open Font License — https://github.com/aliftype/amiri",
+    "prayerTimes": "Aladhan Prayer Times API — Egyptian General Authority of Survey (method 5) — https://aladhan.com/prayer-times-api"
   },
   "verses": [
     {
@@ -216,5 +217,248 @@
       "text": "هُدًى وَرَحْمَةً لِّلْمُحْسِنِينَ"
     }
   ],
-  "adhkar": []
+  "adhkar": [],
+  "items": [
+    {
+      "type": "verse",
+      "surah": 1,
+      "ayah": 2,
+      "surahNameAr": "الفاتحة",
+      "surahNameEn": "Al-Faatiha",
+      "text": "ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَـٰلَمِينَ"
+    },
+    {
+      "type": "verse",
+      "surah": 2,
+      "ayah": 18,
+      "surahNameAr": "البقرة",
+      "surahNameEn": "Al-Baqara",
+      "text": "صُمٌّۢ بُكْمٌ عُمْىٌ فَهُمْ لَا يَرْجِعُونَ"
+    },
+    {
+      "type": "verse",
+      "surah": 3,
+      "ayah": 1,
+      "surahNameAr": "آل عمران",
+      "surahNameEn": "Aal-i-Imraan",
+      "text": "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ الٓمٓ"
+    },
+    {
+      "type": "verse",
+      "surah": 4,
+      "ayah": 68,
+      "surahNameAr": "النساء",
+      "surahNameEn": "An-Nisaa",
+      "text": "وَلَهَدَيْنَـٰهُمْ صِرَٰطًا مُّسْتَقِيمًا"
+    },
+    {
+      "type": "verse",
+      "surah": 6,
+      "ayah": 67,
+      "surahNameAr": "الأنعام",
+      "surahNameEn": "Al-An'aam",
+      "text": "لِّكُلِّ نَبَإٍ مُّسْتَقَرٌّ ۚ وَسَوْفَ تَعْلَمُونَ"
+    },
+    {
+      "type": "verse",
+      "surah": 7,
+      "ayah": 112,
+      "surahNameAr": "الأعراف",
+      "surahNameEn": "Al-A'raaf",
+      "text": "يَأْتُوكَ بِكُلِّ سَـٰحِرٍ عَلِيمٍ"
+    },
+    {
+      "type": "verse",
+      "surah": 8,
+      "ayah": 18,
+      "surahNameAr": "الأنفال",
+      "surahNameEn": "Al-Anfaal",
+      "text": "ذَٰلِكُمْ وَأَنَّ ٱللَّهَ مُوهِنُ كَيْدِ ٱلْكَـٰفِرِينَ"
+    },
+    {
+      "type": "verse",
+      "surah": 9,
+      "ayah": 22,
+      "surahNameAr": "التوبة",
+      "surahNameEn": "At-Tawba",
+      "text": "خَـٰلِدِينَ فِيهَآ أَبَدًا ۚ إِنَّ ٱللَّهَ عِندَهُۥٓ أَجْرٌ عَظِيمٌ"
+    },
+    {
+      "type": "verse",
+      "surah": 10,
+      "ayah": 56,
+      "surahNameAr": "يونس",
+      "surahNameEn": "Yunus",
+      "text": "هُوَ يُحْىِۦ وَيُمِيتُ وَإِلَيْهِ تُرْجَعُونَ"
+    },
+    {
+      "type": "verse",
+      "surah": 11,
+      "ayah": 122,
+      "surahNameAr": "هود",
+      "surahNameEn": "Hud",
+      "text": "وَٱنتَظِرُوٓا۟ إِنَّا مُنتَظِرُونَ"
+    },
+    {
+      "type": "verse",
+      "surah": 12,
+      "ayah": 16,
+      "surahNameAr": "يوسف",
+      "surahNameEn": "Yusuf",
+      "text": "وَجَآءُوٓ أَبَاهُمْ عِشَآءً يَبْكُونَ"
+    },
+    {
+      "type": "verse",
+      "surah": 13,
+      "ayah": 9,
+      "surahNameAr": "الرعد",
+      "surahNameEn": "Ar-Ra'd",
+      "text": "عَـٰلِمُ ٱلْغَيْبِ وَٱلشَّهَـٰدَةِ ٱلْكَبِيرُ ٱلْمُتَعَالِ"
+    },
+    {
+      "type": "verse",
+      "surah": 14,
+      "ayah": 20,
+      "surahNameAr": "ابراهيم",
+      "surahNameEn": "Ibrahim",
+      "text": "وَمَا ذَٰلِكَ عَلَى ٱللَّهِ بِعَزِيزٍ"
+    },
+    {
+      "type": "verse",
+      "surah": 15,
+      "ayah": 93,
+      "surahNameAr": "الحجر",
+      "surahNameEn": "Al-Hijr",
+      "text": "عَمَّا كَانُوا۟ يَعْمَلُونَ"
+    },
+    {
+      "type": "verse",
+      "surah": 16,
+      "ayah": 117,
+      "surahNameAr": "النحل",
+      "surahNameEn": "An-Nahl",
+      "text": "مَتَـٰعٌ قَلِيلٌ وَلَهُمْ عَذَابٌ أَلِيمٌ"
+    },
+    {
+      "type": "verse",
+      "surah": 17,
+      "ayah": 50,
+      "surahNameAr": "الإسراء",
+      "surahNameEn": "Al-Israa",
+      "text": "قُلْ كُونُوا۟ حِجَارَةً أَوْ حَدِيدًا"
+    },
+    {
+      "type": "verse",
+      "surah": 18,
+      "ayah": 3,
+      "surahNameAr": "الكهف",
+      "surahNameEn": "Al-Kahf",
+      "text": "مَّـٰكِثِينَ فِيهِ أَبَدًا"
+    },
+    {
+      "type": "verse",
+      "surah": 19,
+      "ayah": 89,
+      "surahNameAr": "مريم",
+      "surahNameEn": "Maryam",
+      "text": "لَّقَدْ جِئْتُمْ شَيْـًٔا إِدًّا"
+    },
+    {
+      "type": "verse",
+      "surah": 20,
+      "ayah": 32,
+      "surahNameAr": "طه",
+      "surahNameEn": "Taa-Haa",
+      "text": "وَأَشْرِكْهُ فِىٓ أَمْرِى"
+    },
+    {
+      "type": "verse",
+      "surah": 21,
+      "ayah": 23,
+      "surahNameAr": "الأنبياء",
+      "surahNameEn": "Al-Anbiyaa",
+      "text": "لَا يُسْـَٔلُ عَمَّا يَفْعَلُ وَهُمْ يُسْـَٔلُونَ"
+    },
+    {
+      "type": "verse",
+      "surah": 22,
+      "ayah": 21,
+      "surahNameAr": "الحج",
+      "surahNameEn": "Al-Hajj",
+      "text": "وَلَهُم مَّقَـٰمِعُ مِنْ حَدِيدٍ"
+    },
+    {
+      "type": "verse",
+      "surah": 23,
+      "ayah": 10,
+      "surahNameAr": "المؤمنون",
+      "surahNameEn": "Al-Muminoon",
+      "text": "أُو۟لَـٰٓئِكَ هُمُ ٱلْوَٰرِثُونَ"
+    },
+    {
+      "type": "verse",
+      "surah": 24,
+      "ayah": 49,
+      "surahNameAr": "النور",
+      "surahNameEn": "An-Noor",
+      "text": "وَإِن يَكُن لَّهُمُ ٱلْحَقُّ يَأْتُوٓا۟ إِلَيْهِ مُذْعِنِينَ"
+    },
+    {
+      "type": "verse",
+      "surah": 25,
+      "ayah": 66,
+      "surahNameAr": "الفرقان",
+      "surahNameEn": "Al-Furqaan",
+      "text": "إِنَّهَا سَآءَتْ مُسْتَقَرًّا وَمُقَامًا"
+    },
+    {
+      "type": "verse",
+      "surah": 26,
+      "ayah": 60,
+      "surahNameAr": "الشعراء",
+      "surahNameEn": "Ash-Shu'araa",
+      "text": "فَأَتْبَعُوهُم مُّشْرِقِينَ"
+    },
+    {
+      "type": "verse",
+      "surah": 27,
+      "ayah": 2,
+      "surahNameAr": "النمل",
+      "surahNameEn": "An-Naml",
+      "text": "هُدًى وَبُشْرَىٰ لِلْمُؤْمِنِينَ"
+    },
+    {
+      "type": "verse",
+      "surah": 28,
+      "ayah": 2,
+      "surahNameAr": "القصص",
+      "surahNameEn": "Al-Qasas",
+      "text": "تِلْكَ ءَايَـٰتُ ٱلْكِتَـٰبِ ٱلْمُبِينِ"
+    },
+    {
+      "type": "verse",
+      "surah": 29,
+      "ayah": 1,
+      "surahNameAr": "العنكبوت",
+      "surahNameEn": "Al-Ankaboot",
+      "text": "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ الٓمٓ"
+    },
+    {
+      "type": "verse",
+      "surah": 30,
+      "ayah": 1,
+      "surahNameAr": "الروم",
+      "surahNameEn": "Ar-Room",
+      "text": "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ الٓمٓ"
+    },
+    {
+      "type": "verse",
+      "surah": 31,
+      "ayah": 3,
+      "surahNameAr": "لقمان",
+      "surahNameEn": "Luqman",
+      "text": "هُدًى وَرَحْمَةً لِّلْمُحْسِنِينَ"
+    }
+  ],
+  "prayerTimes": null
 }

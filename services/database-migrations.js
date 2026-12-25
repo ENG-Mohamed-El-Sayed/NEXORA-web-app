@@ -88,7 +88,7 @@ const CREATE_TABLE_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS dynamic_island_reminders (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     seed_key CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-    kind ENUM('verse', 'adhkar', 'salawat') NOT NULL,
+    kind ENUM('verse', 'adhkar', 'salawat', 'hadith', 'reminder') NOT NULL,
     sort_order INT UNSIGNED NOT NULL DEFAULT 0,
     surah SMALLINT UNSIGNED NULL,
     ayah SMALLINT UNSIGNED NULL,
@@ -110,6 +110,20 @@ const CREATE_TABLE_STATEMENTS = [
     meta_value TEXT NOT NULL,
     updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
     PRIMARY KEY (meta_key)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS dynamic_island_prayer_times (
+    city VARCHAR(80) NOT NULL DEFAULT 'Cairo',
+    prayer_date DATE NOT NULL,
+    method SMALLINT UNSIGNED NOT NULL DEFAULT 5,
+    fajr CHAR(5) NOT NULL,
+    sunrise CHAR(5) NOT NULL,
+    dhuhr CHAR(5) NOT NULL,
+    asr CHAR(5) NOT NULL,
+    maghrib CHAR(5) NOT NULL,
+    isha CHAR(5) NOT NULL,
+    source VARCHAR(255) NULL,
+    fetched_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (city, prayer_date)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
 ];
 
@@ -194,6 +208,26 @@ async function ensurePublicTokenIndex(pool, logger = console) {
   return { added: true, reason: "created" };
 }
 
+async function ensureDynamicIslandKindEnum(pool, logger = console) {
+  const [rows] = await pool.query(
+    `SELECT COLUMN_TYPE FROM information_schema.columns
+     WHERE table_schema = DATABASE() AND table_name = 'dynamic_island_reminders' AND column_name = 'kind'
+     LIMIT 1`
+  );
+  const columnType = String(rows[0]?.COLUMN_TYPE || "");
+  if (!columnType || columnType.includes("'hadith'")) return { updated: false };
+  try {
+    await pool.query(
+      `ALTER TABLE dynamic_island_reminders
+       MODIFY COLUMN kind ENUM('verse', 'adhkar', 'salawat', 'hadith', 'reminder') NOT NULL`
+    );
+    return { updated: true };
+  } catch (error) {
+    logger.warn("Skipped widening dynamic_island_reminders.kind:", error.message);
+    return { updated: false };
+  }
+}
+
 async function runDatabaseMigrations(pool, logger = console) {
   const [tables] = await pool.query("SHOW TABLES LIKE 'accounts'");
   if (!tables.length) {
@@ -209,9 +243,10 @@ async function runDatabaseMigrations(pool, logger = console) {
     await pool.query(`ALTER TABLE \`${table}\` ADD COLUMN \`${column}\` ${definition}`);
   }
 
+  const kindEnum = await ensureDynamicIslandKindEnum(pool, logger);
   const emailIndex = await ensureUniqueEmailIndex(pool, logger);
   const publicTokenIndex = await ensurePublicTokenIndex(pool, logger);
-  return { emailIndex, publicTokenIndex };
+  return { emailIndex, publicTokenIndex, kindEnum };
 }
 
 function newChallengeId() {

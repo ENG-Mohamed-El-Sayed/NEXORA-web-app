@@ -15,8 +15,14 @@
 - File: `verses.json` contains **only** `{ surah, ayah }` references, chosen programmatically by checking verse length in `quran-uthmani.txt` against the collapsed pill size budget.
 - `scripts/build-dynamic-island-data.js` generates `public/dynamic-island-data.json` by copying the exact verse strings from `quran-uthmani.txt` and the surah names from `quran-data.xml`.
 
-## Adhkar and salawat
-- File: `adhkar.json` is supplied by the project owner. It is never generated or edited by this repository; the build script reads it if present and copies its strings verbatim into `public/dynamic-island-data.json`.
+## Adhkar, hadith, salawat and reminders
+- File: `adhkar.json` is supplied by the project owner. It is never generated or edited by this repository; the build script reads it and copies its strings verbatim into `public/dynamic-island-data.json` and MySQL.
+- Empty template groups: `adhkar`, `hadith`, `salawat`, `reminders`. Each entry may be a verbatim string or an object `{ "text", "en"?, "reference"?, "source"? }`.
+- Short entries only (same collapsed-pill budget as the Quran verses) so every item displays in full without truncation.
+
+## Cairo prayer times
+- Source: [Aladhan Prayer Times API](https://aladhan.com/prayer-times-api), `timingsByCity` for Cairo, Egypt, calculation method **5 (Egyptian General Authority of Survey)**, timezone `Africa/Cairo`.
+- Fetched once per Cairo date and cached in MySQL (`dynamic_island_prayer_times`), served by `GET /api/dynamic-island/reminders`.
 
 ## Quran font — Amiri Quran
 - Files in `public/fonts/`: `amiri-quran-arabic-400-normal.woff2`, `AmiriQuran-Regular.ttf`, and `OFL.txt`.
