@@ -3208,11 +3208,17 @@ function stopHubVoiceRecording(discard = false) {
   hubVoiceRecorder = null;
   hubVoiceGroupId = null;
   hubVoiceStartedAt = 0;
-  releaseHubVoiceStream();
   if (recorder.state !== "inactive") {
-    recorder.onstop = () => persistHubVoiceRecording(groupId, durationMs, recorder, discard);
+    // `stop()` emits the final dataavailable event before `stop`.  Keep the
+    // microphone stream alive until then; stopping it first can produce an
+    // empty/truncated blob in Chromium and Safari.
+    recorder.onstop = () => {
+      releaseHubVoiceStream();
+      persistHubVoiceRecording(groupId, durationMs, recorder, discard);
+    };
     recorder.stop();
   } else {
+    releaseHubVoiceStream();
     persistHubVoiceRecording(groupId, durationMs, recorder, discard);
   }
   syncHubVoiceControls();

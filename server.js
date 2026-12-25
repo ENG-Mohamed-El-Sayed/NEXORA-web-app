@@ -131,7 +131,10 @@ app.use((req, res, next) => {
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob:",
       "font-src 'self' data:",
-      "media-src 'self' blob:",
+      // Voice notes are kept as validated `data:audio/...` URLs in the study
+      // group state.  Without `data:` here the browser records and saves the
+      // note, but blocks both the preview and the sent message from loading.
+      "media-src 'self' blob: data:",
       "connect-src 'self' https://generativelanguage.googleapis.com wss://generativelanguage.googleapis.com",
       "object-src 'none'",
       "base-uri 'self'",
